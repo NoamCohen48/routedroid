@@ -28,7 +28,7 @@ fn a_daemon_error_exits_with_its_kind() {
         kind: Kind::Helper,
         message: "no".into(),
     });
-    assert_eq!(report(&error), 15);
+    assert_eq!(report(&error, false), 15);
     let clean = Outcome::Clean {
         reason: routedroid_ipc::EndReason::Stopped,
     };

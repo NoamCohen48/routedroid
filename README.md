@@ -127,7 +127,9 @@ routedroid start SERIAL --lan-if eno1       # which phone and LAN, when there ar
 routedroid start SERIAL --phone-ip 192.168.1.201   # a chosen address instead of a lease
 routedroid start SERIAL --name pixel --remember    # and connect it whenever it is plugged in
 routedroid status                           # connections, their address and lease, traffic
-routedroid stop                             # or: routedroid stop pixel
+routedroid connect pixel a52                # several; returns once they are on the LAN
+routedroid stop                             # or: routedroid disconnect pixel, or --all
+routedroid skill install                    # teach Claude Code, Codex, ... these commands
 routedroid-tui                              # the same, interactively
 ```
 
@@ -160,6 +162,12 @@ it.
 goes away, waits to be unlocked, or is disconnected other than by your own `stop`. Each phone
 has one notification, updated as its connection changes. `routedroid notifications off`
 turns them off, and `on` turns them back on; the daemon keeps the choice.
+
+**Scripts and coding agents.** `connect` returns once phones are on the LAN, is safe to
+repeat, and with `--json` reports each phone's address or error. `routedroid skill install`
+adds a skill so Claude Code (`~/.claude/skills`) and Codex and others (`~/.agents/skills`)
+know how to use it; `--project` installs into the current project instead. See
+[Scripts and coding agents](docs/site/src/agents.md).
 
 Every command takes `--json`. `routedroid events` follows state changes as they happen, one
 line each (with `--json`, as JSON lines). Exit codes are listed in `routedroid --help`, so

@@ -2,6 +2,7 @@
 //! failed, plus the two ways of not getting an answer at all.
 
 use routedroid_ipc::{ConnectError, DaemonError, Kind, Outcome};
+use serde::Serialize;
 
 pub const OK: i32 = 0;
 /// `doctor` found something that fails.
@@ -35,30 +36,69 @@ pub fn for_outcome(outcome: &Outcome) -> i32 {
 }
 
 /// Prints the error the way scripts and humans expect and picks its code.
-pub fn report(error: &anyhow::Error) -> i32 {
-    if let Some(error) = error.downcast_ref::<ConnectError>() {
-        eprintln!("error: {error}");
-        return match error {
-            ConnectError::Unreachable { .. } => {
-                eprintln!("hint: start the daemon with `systemctl --user start routedroid`");
-                DAEMON_UNREACHABLE
-            }
-            ConnectError::Incompatible { .. } => {
-                eprintln!(
-                    "hint: routedroid and routedroidd are from different releases; restart the \
-                     daemon after an upgrade (`systemctl --user restart routedroid`)"
-                );
-                DAEMON_INCOMPATIBLE
-            }
-            ConnectError::Handshake(_) => for_kind(Kind::Internal),
-        };
+/// With `--json`, one line: `{"error":{"kind":..,"message":..,"hint":..}}`.
+pub fn report(error: &anyhow::Error, json: bool) -> i32 {
+    let failure = Failure::of(error);
+    if json {
+        eprintln!("{}", serde_json::json!({ "error": failure }));
+    } else {
+        eprintln!("error: {}", failure.message);
+        if let Some(hint) = failure.hint {
+            eprintln!("hint: {hint}");
+        }
     }
-    if let Some(error) = error.downcast_ref::<DaemonError>() {
-        eprintln!("error: {error}");
-        return for_kind(error.kind);
+    failure.code
+}
+
+/// A failed command as `--json` reports it.
+#[derive(Debug, Serialize)]
+pub struct Failure {
+    /// A [`Kind`], or `daemon_unreachable` or `daemon_incompatible`.
+    pub kind: &'static str,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<&'static str>,
+    #[serde(skip)]
+    pub code: i32,
+}
+
+impl Failure {
+    pub fn new(kind: Kind, message: impl Into<String>) -> Self {
+        Self {
+            kind: kind.as_str(),
+            message: message.into(),
+            hint: None,
+            code: for_kind(kind),
+        }
     }
-    eprintln!("error: {error:#}");
-    for_kind(Kind::Internal)
+
+    pub fn of(error: &anyhow::Error) -> Self {
+        if let Some(error) = error.downcast_ref::<ConnectError>() {
+            let message = error.to_string();
+            return match error {
+                ConnectError::Unreachable { .. } => Self {
+                    kind: "daemon_unreachable",
+                    message,
+                    hint: Some("start the daemon with `systemctl --user start routedroid`"),
+                    code: DAEMON_UNREACHABLE,
+                },
+                ConnectError::Incompatible { .. } => Self {
+                    kind: "daemon_incompatible",
+                    message,
+                    hint: Some(
+                        "routedroid and routedroidd are from different releases; restart the \
+                         daemon after an upgrade (`systemctl --user restart routedroid`)",
+                    ),
+                    code: DAEMON_INCOMPATIBLE,
+                },
+                ConnectError::Handshake(_) => Self::new(Kind::Internal, message),
+            };
+        }
+        if let Some(error) = error.downcast_ref::<DaemonError>() {
+            return Self::new(error.kind, error.to_string());
+        }
+        Self::new(Kind::Internal, format!("{error:#}"))
+    }
 }
 
 /// The `--help` epilogue, built from the table above so it cannot drift,

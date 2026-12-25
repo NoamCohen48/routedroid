@@ -1,5 +1,6 @@
 //! One module per subcommand; `run` dispatches and yields the exit code.
 
+pub mod connect;
 pub mod devices;
 pub mod docs;
 pub mod doctor;
@@ -9,6 +10,7 @@ pub mod notifications;
 mod options;
 pub mod phones;
 pub mod setup;
+pub mod skill;
 pub mod start;
 pub mod status;
 pub mod stop;
@@ -25,6 +27,7 @@ pub async fn run(cli: Cli) -> Result<i32> {
         Command::Version => return version::run(&cli.socket, cli.json).await,
         Command::Completions { shell } => return Ok(docs::completions(*shell)),
         Command::Manpages { dir } => return docs::manpages(dir),
+        Command::Skill { command } => return skill::run(command, cli.json),
         _ => {}
     }
     if let Command::Setup(args) = cli.command {
@@ -32,48 +35,59 @@ pub async fn run(cli: Cli) -> Result<i32> {
         return setup::run(args).await;
     }
     if let Command::Start(args) = cli.command {
-        return start_first(&cli.socket, args, cli.json).await;
+        let json = cli.json;
+        return match set_up(&cli.socket, json).await? {
+            Ok(client) => start::run(client, args, json).await,
+            Err(code) => Ok(code),
+        };
+    }
+    if let Command::Connect(args) = cli.command {
+        let json = cli.json;
+        return match set_up(&cli.socket, json).await? {
+            Ok(client) => connect::run(client, args, json).await,
+            Err(code) => Ok(code),
+        };
     }
     let mut client = Client::connect(&cli.socket).await?;
     let json = cli.json;
     match cli.command {
         Command::Devices => devices::run(&client, json).await,
         Command::Interfaces => interfaces::run(&client, json).await,
-        Command::Stop { phone, serial } => stop::run(&client, phone.or(serial), json).await,
+        Command::Stop(args) => stop::run(&client, args, json).await,
         Command::Phones => phones::list(&client, json).await,
         Command::Remember(args) => phones::run_remember(&client, args, json).await,
         Command::Forget { phone } => phones::forget(&client, &phone, json).await,
-        Command::Status => status::run(&client, json).await,
+        Command::Status { phone } => status::run(&client, phone, json).await,
         Command::Events => events::run(&mut client, json).await,
         Command::Notifications { set } => notifications::run(&client, set, json).await,
         Command::Doctor { repair } => doctor::run(&client, repair, json).await,
         Command::Version
         | Command::Setup(_)
         | Command::Start(_)
+        | Command::Connect(_)
+        | Command::Skill { .. }
         | Command::Completions { .. }
         | Command::Manpages { .. } => unreachable!("answered above"),
     }
 }
 
-/// `start`, offering setup first on a PC that is not set up.
-async fn start_first(socket: &std::path::Path, args: start::StartArgs, json: bool) -> Result<i32> {
+/// A client for `start` or `connect`, offering setup first on a PC that is
+/// not set up; `Err` is the code to exit with instead of going on.
+async fn set_up(socket: &std::path::Path, json: bool) -> Result<Result<Client, i32>> {
     use start::first_time::{self, After};
     let client = match Client::connect(socket).await {
         Ok(client) => Some(client),
         Err(routedroid_ipc::ConnectError::Unreachable { .. }) => None,
         Err(error) => return Err(error.into()),
     };
-    match first_time::offer(client.as_ref(), json).await? {
-        After::Exit(code) => Ok(code),
-        after => {
-            let client = match client {
-                Some(client) => client,
-                None if after == After::SetUp => first_time::reconnect(socket).await?,
-                None => Client::connect(socket).await?,
-            };
-            start::run(client, args, json).await
-        }
-    }
+    Ok(match first_time::offer(client.as_ref(), json).await? {
+        After::Exit(code) => Err(code),
+        after => Ok(match client {
+            Some(client) => client,
+            None if after == After::SetUp => first_time::reconnect(socket).await?,
+            None => Client::connect(socket).await?,
+        }),
+    })
 }
 
 /// The answer to a request, or an error naming what came instead.

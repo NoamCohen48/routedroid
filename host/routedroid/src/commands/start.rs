@@ -6,14 +6,12 @@
 pub mod first_time;
 mod follow;
 
-use std::time::Duration;
-
 use anyhow::Result;
 use clap::Args;
 use routedroid_ipc::{Client, Request, Response, StartRequest, label};
 
 use super::answer;
-use super::options::{Options, whole_secs};
+use super::options::Attach;
 use super::phones::remember;
 use crate::output::print_json_line;
 
@@ -26,24 +24,7 @@ pub struct StartArgs {
     #[arg(long, short = 's', env = "ANDROID_SERIAL", hide_env_values = true)]
     pub serial: Option<String>,
     #[command(flatten)]
-    pub options: Options,
-    /// TUN interface name (phoneN); the daemon picks a free one by default.
-    #[arg(long)]
-    pub tun: Option<String>,
-    /// How long the app has to connect after launch, e.g. `90s` or `2m`.
-    #[arg(long, value_parser = routedroid_ipc::duration)]
-    pub connect_timeout: Option<Duration>,
-    /// Start over a network ADB serial (host:port or mDNS). Untested: once
-    /// the phone's traffic goes through the PC, ADB over the network may cut out.
-    #[arg(long)]
-    pub allow_network_adb: bool,
-    /// Remember this phone and these options, and connect it whenever it is
-    /// plugged in (`routedroid forget` undoes it).
-    #[arg(long)]
-    pub remember: bool,
-    /// Call the phone NAME from now on (remembers it, as --remember does).
-    #[arg(long, value_name = "NAME")]
-    pub name: Option<String>,
+    pub attach: Attach,
     /// Return as soon as the daemon has accepted the request instead of following it.
     #[arg(long)]
     pub detach: bool,
@@ -51,17 +32,8 @@ pub struct StartArgs {
 
 impl StartArgs {
     fn request(&self) -> StartRequest {
-        StartRequest {
-            serial: self.phone.clone().or_else(|| self.serial.clone()),
-            lan_if: self.options.lan_if.clone(),
-            phone_ip: self.options.phone_ip,
-            tun: self.tun.clone(),
-            mtu: self.options.mtu,
-            dns: self.options.dns(),
-            connect_timeout_secs: self.connect_timeout.map(whole_secs),
-            reconnect_secs: self.options.reconnect_secs(),
-            allow_network_adb: self.allow_network_adb,
-        }
+        self.attach
+            .request(self.phone.clone().or_else(|| self.serial.clone()))
     }
 }
 
@@ -84,19 +56,19 @@ pub async fn run(client: Client, args: StartArgs, json: bool) -> Result<i32> {
         };
         let phone = label(&serial, name.as_deref());
         // One we were not told to use may still give way to another user's.
-        let tun = match &args.tun {
+        let tun = match &args.attach.tun {
             Some(_) => format!(" (TUN {tun})"),
             None => String::new(),
         };
         println!("started {phone} on {lan_if}, {address}{tun}");
     }
-    if args.remember || args.name.is_some() {
+    if args.attach.remembers() {
         let phone = remember(
-            &client,
+            client.calls(),
             &serial,
-            args.name.clone(),
+            args.attach.name.clone(),
             Some(true),
-            &args.options,
+            &args.attach.options,
         )
         .await?;
         if !json {

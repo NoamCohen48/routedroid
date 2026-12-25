@@ -42,6 +42,7 @@ rig() { # rig NAME CMD...: run one rig, remember it if it fails
 rig "a session ended by Ctrl-C"        "$HERE/userns.sh" "$SERIAL" sigint
 rig "a session ended by the app"       "$HERE/userns.sh" "$SERIAL" app
 rig "a session stopped right away"     "$HERE/userns.sh" "$SERIAL" early
+rig "connect and disconnect"           "$HERE/connect.sh" "$SERIAL"
 rig "squatters on the app port"        env SQUAT=3 "$HERE/userns.sh" "$SERIAL" sigint
 rig "a misbehaving host"               python3 "$HERE/fake_host.py" "$SERIAL" all
 rig "a hostile app"                    "$HERE/hostile.sh" "$SERIAL"

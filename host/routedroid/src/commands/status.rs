@@ -6,11 +6,14 @@ use routedroid_ipc::{Client, ConnectionInfo, Request, Response};
 use super::answer;
 use crate::output::{bytes, header, lease_left, now, print_json, print_table};
 
-pub async fn run(client: &Client, json: bool) -> Result<i32> {
-    let connections = answer!(
+pub async fn run(client: &Client, phone: Option<String>, json: bool) -> Result<i32> {
+    let mut connections = answer!(
         client.call_ok(Request::Status).await?,
         Response::Status { connections } => connections
     );
+    if let Some(phone) = &phone {
+        connections.retain(|c| c.serial == *phone || c.name.as_ref() == Some(phone));
+    }
     if json {
         print_json(&connections)?;
     } else if connections.is_empty() {
