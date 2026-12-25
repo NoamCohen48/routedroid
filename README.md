@@ -194,12 +194,13 @@ nothing else.
 
 The helper takes typed requests only. A start names a LAN interface, a TUN name (`phoneN`),
 and optionally an address. The helper derives everything else, and the policy check comes
-before any kernel change or packet. Each change is written to a journal on disk before it is
-made, and undone in reverse order when the connection ends. If a helper instance dies, even by
-SIGKILL, systemd runs `routedroid-helper cleanup`, which replays the journal. Undo removes
-only objects tagged with that session's id. The LAN interface's `forwarding` is switched back
+before any kernel change or packet. Each change is undone
+when the connection ends. If a helper instance dies, even by SIGKILL, systemd runs
+`routedroid-helper cleanup`, which finds what is left by its tags and undoes it. Undo removes
+only objects with Routedroid's tags. The LAN interface's `forwarding` is switched back
 only when the last phone on it leaves, and only if nothing else (Docker, say) turned on
-forwarding for the whole PC meanwhile. Details are in [the helper's README](host/routedroid-helper/README.md) and
+forwarding for the whole PC meanwhile. Details are in
+[the helper's README](host/routedroid-helper/README.md) and
 [the architecture](.docs/architecture.md).
 
 The phone accepts a session only from the PC that wrote its one-time secret over adb, and only
@@ -258,23 +259,23 @@ Routedroid's own table still limits each phone to its address and its LAN.
 - **Watching packets**: `tcpdump -ni phone0` shows what the phone sends and receives, and
   `tcpdump -ni eno1 host <phone address>` shows the same packets on the LAN. The phone's own
   address appears on both, with no NAT. `ip rule` and `ip route show table all` show its egress.
-- **After a crash or a power loss**: `routedroid doctor` lists what was left behind, and
+- **After a crash**: `routedroid doctor` lists what was left behind, and
   `routedroid doctor --repair` removes it. Repair touches only objects that carry
   Routedroid's tags.
 
 ## Uninstall
 
 ```sh
-sudo apt remove routedroid    # or dnf remove; apt purge also drops the policy, state and group
+sudo apt remove routedroid    # or dnf remove; apt purge also drops the policy and group
 sudo host/install.sh --uninstall            # a source install
-sudo host/install.sh --uninstall --purge    # also the policy, /var/lib/routedroid and the group
+sudo host/install.sh --uninstall --purge    # also the policy and the group
 adb uninstall dev.routedroid
 ```
 
-Removal ends every connection first: it replays the journals and removes what was left behind,
-even with phones connected. Afterwards no TUN, route, rule, nftables table or sysctl change of
-Routedroid's remains. A purge keeps the state directory, and the group, if anything could not
-be undone. The daemon keeps running until `systemctl --user disable --now routedroid`.
+Removal ends every connection first: it undoes them and removes what was left behind, even
+with phones connected. Afterwards no TUN, route, rule, nftables table or sysctl change of
+Routedroid's remains. If something could not be undone, removal says what; a reboot clears it.
+The daemon keeps running until `systemctl --user disable --now routedroid`.
 
 An upgrade leaves connections up. Running ones keep their helper, and the next one starts the
 new version.
@@ -301,7 +302,7 @@ new version.
 | `protocol/` | The wire protocol ([version 1](protocol/version-1.md)) and its golden fixtures |
 | `integration-tests/` | Rootless namespace rigs for the helper (kill matrix, multi-session, DHCP), emulator rigs, and a [KVM lab](integration-tests/vm/README.md) with real root, systemd and a USB phone |
 | `docs/site/` | The [documentation site](https://noamcohen48.github.io/routedroid/), an mdBook (`mdbook serve docs/site`) |
-| `.docs/` | Architecture, decisions, implementation plan, code review |
+| `.docs/` | Architecture and decisions |
 
 Tests: run `cargo test --workspace` in `host/`, `./gradlew :protocol:test :app:testDebugUnitTest`
 in `android/`, and the rigs in `integration-tests/helper/`, which need no root. CI runs them

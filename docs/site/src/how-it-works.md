@@ -54,20 +54,20 @@ helper ends the session and says why.
 
 ## Crashes
 
-Each change the helper makes is written to a journal on disk before it is made. If a helper
-instance dies, even by SIGKILL, systemd runs `routedroid-helper cleanup`, which replays the
-journal and undoes what was done. If the daemon dies, its socket to the helper closes, and the
+Everything the helper makes carries its session's tag. If a helper instance dies, even by
+SIGKILL, the kernel removes its TUN, and systemd runs `routedroid-helper cleanup`, which undoes
+whatever carries the tag of a session without one. If the daemon dies, its socket to the helper closes, and the
 helper undoes everything and exits.
 
-Undo removes only objects tagged with that session's id. The LAN
-interface's `forwarding` is switched back only when the last phone on it leaves, and only if
-nothing else turned on forwarding for the whole PC meanwhile.
+Undo removes only objects with Routedroid's tags. The LAN interface's
+`forwarding` is switched back only when the last phone on it leaves, and only if nothing else
+turned on forwarding for the whole PC meanwhile.
 
 ## Further reading
 
 In the repository:
 
-- `.docs/architecture.md`: the architecture in full;
-- `host/routedroid-helper/README.md`: the helper, its journal and its checks;
+- `.docs/architecture.md`: the architecture, and why it is this one;
+- `host/routedroid-helper/README.md`: the helper and its checks;
 - `protocol/version-1.md`: the wire protocol between the daemon and the app;
 - `android/README.md`: the app, and how a session starts on the phone.
