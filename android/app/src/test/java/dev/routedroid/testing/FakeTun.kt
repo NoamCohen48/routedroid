@@ -13,6 +13,9 @@ class FakeTun : PacketDevice {
     @Volatile var closed = false
         private set
 
+    /** Runs as [wake] is called: the path was told to stop. */
+    @Volatile var onWake: () -> Unit = {}
+
     fun inject(packet: ByteArray) = outbound.put(packet)
 
     override fun read(buf: ByteArray, off: Int, len: Int): Int {
@@ -31,7 +34,10 @@ class FakeTun : PacketDevice {
         delivered.put(buf.copyOfRange(off, off + len))
     }
 
-    override fun wake() = outbound.put(WAKE)
+    override fun wake() {
+        onWake()
+        outbound.put(WAKE)
+    }
 
     override fun close() {
         closed = true
