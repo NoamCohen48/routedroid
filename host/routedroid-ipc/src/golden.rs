@@ -37,6 +37,7 @@ fn network() -> NetworkInfo {
     });
     NetworkInfo {
         phone_ip: IP,
+        nat: false,
         host_ip: HOST,
         lan_prefix: 24,
         dns: vec![HOST],
@@ -73,6 +74,7 @@ fn start_requests() {
     let minimal = StartRequest {
         serial: Some("R58M".into()),
         lan_if: Some("eno1".into()),
+        nat: false,
         phone_ip: None,
         tun: None,
         mtu: None,
@@ -103,6 +105,18 @@ fn start_requests() {
             r#""reconnect_secs":0,"allow_network_adb":true}"#
         ),
     );
+    let nat = Request::Start(StartRequest {
+        lan_if: None,
+        nat: true,
+        ..minimal.clone()
+    });
+    pinned(
+        ask(4, nat),
+        concat!(
+            r#"{"id":4,"type":"start","serial":"R58M","nat":true,"#,
+            r#""allow_network_adb":false}"#
+        ),
+    );
     let no_dns = Request::Start(StartRequest {
         dns: Some(DnsChoice::None),
         ..minimal
@@ -129,9 +143,9 @@ fn simple_responses() {
     pinned(
         answer(Response::Version {
             daemon: "0.1.0".into(),
-            api: 3,
+            api: 4,
         }),
-        r#"{"msg":"response","id":7,"type":"version","daemon":"0.1.0","api":3}"#,
+        r#"{"msg":"response","id":7,"type":"version","daemon":"0.1.0","api":4}"#,
     );
     pinned(
         answer(Response::Subscribed),
@@ -141,7 +155,8 @@ fn simple_responses() {
         answer(Response::Started {
             serial: "R58M".into(),
             name: None,
-            lan_if: "eno1".into(),
+            lan_if: Some("eno1".into()),
+            nat: false,
             phone_ip: None,
             tun: "phone0".into(),
         }),
@@ -233,6 +248,7 @@ fn lists() {
             prefix: 29,
         }],
         dhcp: true,
+        nat: false,
         ineligible: None,
     };
     pinned(
@@ -242,7 +258,8 @@ fn lists() {
         concat!(
             r#"{"msg":"response","id":7,"type":"interfaces","interfaces":[{"name":"eno1","up":true,"#,
             r#""addresses":[{"address":"192.168.1.10","prefix":24}],"default_route":true,"#,
-            r#""phone_addresses":[{"address":"192.168.1.200","prefix":29}],"dhcp":true,"ineligible":null}]}"#
+            r#""phone_addresses":[{"address":"192.168.1.200","prefix":29}],"dhcp":true,"nat":false,"#,
+            r#""ineligible":null}]}"#
         ),
     );
 }
@@ -252,7 +269,8 @@ fn status() {
     let connection = ConnectionInfo {
         serial: "R58M".into(),
         name: None,
-        lan_if: "eno1".into(),
+        lan_if: Some("eno1".into()),
+        nat: false,
         tun: "phone0".into(),
         mtu: 1400,
         state: ConnectionState::Active,
@@ -327,6 +345,12 @@ fn events() {
         push(Event::Lagged { missed: 3 }),
         r#"{"msg":"event","event":"lagged","missed":3}"#,
     );
+}
+
+#[test]
+fn a_connection_says_how_it_reaches_the_network() {
+    assert_eq!(via(Some("eno1")), "eno1");
+    assert_eq!(via(None), "NAT");
 }
 
 #[test]

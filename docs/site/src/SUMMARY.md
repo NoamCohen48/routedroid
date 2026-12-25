@@ -13,6 +13,7 @@
 - [The CLI](cli.md)
     - [Remembered phones](remembered-phones.md)
     - [Addresses, DNS and egress](network.md)
+    - [NAT mode](nat.md)
 - [Scripts and coding agents](agents.md)
 - [The TUI](tui.md)
 - [The Android app](android-app.md)

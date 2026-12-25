@@ -12,6 +12,7 @@ fn interface(name: &str, default_route: bool, ineligible: Option<&str>) -> Inter
         default_route,
         phone_addresses: vec![],
         dhcp: false,
+        nat: false,
         ineligible: ineligible.map(Into::into),
     }
 }
@@ -41,7 +42,10 @@ fn tab_cycles_through_fields_and_wraps() {
     let mut form = form();
     assert_eq!(form.focused, Field::LanIf);
     form.focus_previous();
+    assert_eq!(form.focused, Field::Nat);
+    form.focus_previous();
     assert_eq!(form.focused, Field::NetworkAdb);
+    form.focus_next();
     form.focus_next();
     form.focus_next();
     assert_eq!(form.focused, Field::PhoneIp);
@@ -135,4 +139,26 @@ fn the_phone_field_hints_the_allowed_blocks() {
     let form = StartForm::new("abc".into(), &[lan, interface("wlan0", false, None)]);
     assert_eq!(form.phone_hint().as_deref(), Some("allowed: 10.0.0.200/29"));
     assert_eq!(StartForm::new("abc".into(), &[]).phone_hint(), None);
+}
+
+#[test]
+fn with_nat_there_is_no_interface_to_pick() {
+    let lan = interface("eno1", true, None);
+    let mut form = StartForm::new("abc".into(), &[lan]);
+    assert!(!form.nat);
+    form.nat = true;
+    assert!(!form.picking() && form.input(Field::LanIf).is_none());
+    form.focused = Field::Nat;
+    form.focus_next();
+    assert_eq!(form.focused, Field::PhoneIp, "passes the LAN over");
+    form.focus_previous();
+    assert_eq!(form.focused, Field::Nat);
+    let request = form.to_request().unwrap();
+    assert_eq!((request.lan_if, request.nat), (None, true));
+    let mut out = interface("wg0", false, Some("not in the helper policy"));
+    out.nat = true;
+    assert!(
+        StartForm::new("abc".into(), &[out]).nat,
+        "only NAT is allowed"
+    );
 }

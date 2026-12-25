@@ -31,7 +31,10 @@ impl StartForm {
         let reconnect = seconds(self.reconnect_wait.value(), "reconnect wait")?;
         Ok(StartRequest {
             serial: Some(self.serial.clone()),
-            lan_if: optional(self.lan_if.value()).map(str::to_string),
+            lan_if: optional(self.lan_if.value())
+                .filter(|_| !self.nat)
+                .map(str::to_string),
+            nat: self.nat,
             phone_ip,
             tun: optional(self.tun.value()).map(str::to_string),
             mtu,
@@ -42,15 +45,16 @@ impl StartForm {
         })
     }
 
-    /// The phone to remember once `request` is accepted (on the LAN it was
-    /// given), if the form asks for that: a name, or the box ticked.
-    pub fn to_phone(&self, request: &StartRequest, lan_if: &str) -> Option<Phone> {
+    /// The phone to remember once `request` is accepted (with the LAN or NAT
+    /// it was given), if the form asks for that: a name, or the box ticked.
+    pub fn to_phone(&self, request: &StartRequest) -> Option<Phone> {
         let name = optional(self.name.value()).map(str::to_string);
         (self.remember || name.is_some()).then(|| Phone {
             serial: self.serial.clone(),
             name,
             auto: self.remember,
-            lan_if: Some(lan_if.to_string()),
+            lan_if: request.lan_if.clone(),
+            nat: request.nat,
             phone_ip: request.phone_ip,
             mtu: request.mtu,
             dns: request.dns.clone(),

@@ -38,6 +38,11 @@ pub struct SetupArgs {
     /// A block of addresses phones may take, e.g. 192.168.1.200/29 (repeatable).
     #[arg(long = "phone-addresses", value_name = "CIDR")]
     pub phone_addresses: Vec<Block>,
+    /// Let phones share this computer's connections through NAT (`routedroid
+    /// start --nat`): out of any interface, unless the policy already lists
+    /// some. Alone, no LAN is chosen.
+    #[arg(long)]
+    pub nat: bool,
     /// Take the default answers instead of asking.
     #[arg(long, short = 'y')]
     pub yes: bool,
@@ -48,6 +53,13 @@ pub struct SetupArgs {
     pub helper_socket: PathBuf,
     #[arg(long, hide = true, default_value = policy::PATH)]
     pub policy: PathBuf,
+}
+
+impl SetupArgs {
+    /// Unless only NAT was asked for, a LAN is to be chosen.
+    fn wants_lan(&self) -> bool {
+        !self.nat || self.lan_if.is_some() || self.dhcp || !self.phone_addresses.is_empty()
+    }
 }
 
 pub async fn run(args: SetupArgs) -> Result<i32> {
@@ -75,27 +87,19 @@ async fn setup(args: SetupArgs) -> Result<i32> {
         system::add_to_group(&user)?;
         done.push(format!("added {user} to group {GROUP}"));
     }
-    let interfaces = helper::interfaces(&args.helper_socket).await?;
-    let choice = if let Some(lan_if) = &args.lan_if {
-        choose::from_flags(&interfaces, lan_if, args.dhcp, &args.phone_addresses)?
-    } else if args.yes {
-        choose::defaults(&interfaces)?
-    } else if std::io::stdin().is_terminal() {
-        ask::ask(
-            &interfaces,
-            &mut std::io::stdin().lock(),
-            &mut std::io::stdout(),
-        )?
+    let choice = if args.wants_lan() {
+        Some(choose_lan(&args).await?)
     } else {
-        return Err(Usage("no terminal to ask on: choose with --lan-if NAME (and --dhcp or --phone-addresses CIDR), or take the defaults with --yes".into()).into());
+        None
     };
 
-    done.extend(policy::apply(&args.policy, &choice)?);
+    done.extend(policy::apply(&args.policy, choice.as_ref(), args.nat)?);
     let after = helper::interfaces(&args.helper_socket).await?;
-    if let Some(why) = after
-        .iter()
-        .find(|link| link.name == choice.lan_if)
-        .map_or(Some("it is gone"), |link| link.ineligible.as_deref())
+    if let Some(choice) = &choice
+        && let Some(why) = after
+            .iter()
+            .find(|link| link.name == choice.lan_if)
+            .map_or(Some("it is gone"), |link| link.ineligible.as_deref())
     {
         eprintln!(
             "error: the helper still refuses phones on {}: {why}",
@@ -103,7 +107,6 @@ async fn setup(args: SetupArgs) -> Result<i32> {
         );
         return Ok(1);
     }
-
     match system::enable_daemon(&user, system::manager_running(&user)?) {
         Daemon::Enabled { started: true } => {
             done.push("enabled and started the daemon (routedroid.service)".into());
@@ -117,10 +120,30 @@ async fn setup(args: SetupArgs) -> Result<i32> {
         Daemon::AlreadyEnabled | Daemon::NoSystemd => {}
     }
     if !args.then_start {
-        left.push("plug in a phone with USB debugging on, and run: routedroid start".into());
+        let flag = if args.wants_lan() { "" } else { " --nat" };
+        left.push(format!(
+            "plug in a phone with USB debugging on, and run: routedroid start{flag}"
+        ));
     }
     report::summary(&user, &done, &left);
     Ok(0)
+}
+
+async fn choose_lan(args: &SetupArgs) -> Result<choose::Choice> {
+    let interfaces = helper::interfaces(&args.helper_socket).await?;
+    if let Some(lan_if) = &args.lan_if {
+        choose::from_flags(&interfaces, lan_if, args.dhcp, &args.phone_addresses)
+    } else if args.yes {
+        choose::defaults(&interfaces)
+    } else if std::io::stdin().is_terminal() {
+        ask::ask(
+            &interfaces,
+            &mut std::io::stdin().lock(),
+            &mut std::io::stdout(),
+        )
+    } else {
+        Err(Usage("no terminal to ask on: choose with --lan-if NAME (and --dhcp or --phone-addresses CIDR), or take the defaults with --yes".into()).into())
+    }
 }
 
 #[cfg(test)]

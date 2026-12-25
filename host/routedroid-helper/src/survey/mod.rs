@@ -76,10 +76,20 @@ pub fn survey(kernel: &impl Kernel, policy: &Result<Policy>) -> Result<Vec<Inter
                 addresses,
                 phone_addresses,
                 dhcp,
+                nat: nat_allows(policy, link),
                 ineligible,
             }
         })
         .collect())
+}
+
+/// Whether NAT phones may leave through `link`.
+fn nat_allows(policy: &Result<Policy>, link: &Link) -> bool {
+    let nat = policy.as_ref().ok().and_then(Policy::nat);
+    let usable = link.kind != LinkKind::Loopback
+        && link.master.is_none()
+        && !link.name.starts_with(TUN_PREFIX);
+    usable && nat.is_some_and(|nat| nat.allows(&link.name))
 }
 
 /// Where the PC's traffic leaves: the main table's default route with the

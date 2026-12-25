@@ -46,7 +46,8 @@ even after a crash.
   test an app's server, or put the phone on a lab network without Wi-Fi.
 - **Its traffic leaves through that LAN**, even when the PC's default route goes somewhere
   else, such as a VPN.
-- **No NAT.** A capture on the LAN shows the phone's own address.
+- **No NAT** on a LAN. A capture there shows the phone's own address.
+- **[NAT mode](nat.md) when you want it**: the phone uses all of the PC's connections.
 - **Unplugging is fine.** A phone that goes away keeps its address for a while and resumes
   when it is back.
 - **Several phones at once**, each with its own address.

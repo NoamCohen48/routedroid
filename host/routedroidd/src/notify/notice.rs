@@ -1,5 +1,5 @@
 //! Which connection changes are worth a desktop notification, and in what
-//! words: the phone on the LAN, gone, waiting to be unlocked, and ended
+//! words: the phone on the LAN (or behind NAT), gone, waiting to be unlocked, and ended
 //! other than by the user's own stop. Each once, not on every repeat.
 
 use std::collections::HashMap;
@@ -24,7 +24,8 @@ enum Moment {
 
 #[derive(Debug, Default)]
 pub struct Notices {
-    addresses: HashMap<String, Ipv4Addr>,
+    /// Each phone's address, and whether it is behind NAT.
+    addresses: HashMap<String, (Ipv4Addr, bool)>,
     last: HashMap<String, Moment>,
 }
 
@@ -33,7 +34,8 @@ impl Notices {
     pub fn on(&mut self, event: &Event, phone: impl Fn(&str) -> String) -> Option<Notice> {
         let (serial, state) = match event {
             Event::Network { serial, network } => {
-                self.addresses.insert(serial.clone(), network.phone_ip);
+                let held = (network.phone_ip, network.nat);
+                self.addresses.insert(serial.clone(), held);
                 return None;
             }
             Event::Connection { serial, state } => (serial, state),
@@ -43,14 +45,16 @@ impl Notices {
         let (moment, summary, body, urgent) = match state {
             ConnectionState::Active => {
                 let back = self.last.get(serial) == Some(&Moment::Away);
-                let summary = match back {
-                    true => format!("{phone} is back on the LAN"),
-                    false => format!("{phone} is on the LAN"),
+                let held = self.addresses.get(serial);
+                let place = match held {
+                    Some((_, true)) => "behind NAT",
+                    _ => "on the LAN",
                 };
-                let body = self
-                    .addresses
-                    .get(serial)
-                    .map(|ip| format!("Its address is {ip}."));
+                let summary = match back {
+                    true => format!("{phone} is back {place}"),
+                    false => format!("{phone} is {place}"),
+                };
+                let body = held.map(|(ip, _)| format!("Its address is {ip}."));
                 (Moment::OnLan, summary, body.unwrap_or_default(), false)
             }
             ConnectionState::Reconnecting { wait_secs } => (
@@ -94,7 +98,7 @@ impl Notices {
     }
 
     fn ended(&mut self, serial: &str, phone: &str, outcome: &Outcome) -> Option<Notice> {
-        self.addresses.remove(serial);
+        let nat = self.addresses.remove(serial).is_some_and(|(_, nat)| nat);
         self.last.remove(serial);
         let (body, urgent) = match outcome {
             Outcome::Failed { message, .. } => (message.clone(), true),
@@ -105,7 +109,10 @@ impl Notices {
         };
         Some(Notice {
             serial: serial.into(),
-            summary: format!("{phone} is off the LAN"),
+            summary: match nat {
+                true => format!("{phone} is disconnected"),
+                false => format!("{phone} is off the LAN"),
+            },
             body,
             urgent,
         })

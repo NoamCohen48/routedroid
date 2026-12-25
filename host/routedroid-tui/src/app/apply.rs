@@ -2,6 +2,7 @@
 
 use super::{App, DaemonLink, LastEnd, Mode, log};
 use crate::messages::{Command, Incoming};
+use routedroid_ipc::via;
 
 impl App {
     /// Folds one message in; returns what to ask the daemon next.
@@ -36,10 +37,11 @@ impl App {
                 self.interfaces = interfaces;
                 vec![]
             }
-            Incoming::Started { serial, lan_if } => {
+            Incoming::Started { serial, lan_if, .. } => {
                 self.last_end.remove(&serial);
                 self.rates.remove(&serial);
-                self.info(format!("{serial}: start accepted on {lan_if}"));
+                let way = via(lan_if.as_deref());
+                self.info(format!("{serial}: start accepted: {way}"));
                 vec![]
             }
             Incoming::Remembered { label, auto } => {

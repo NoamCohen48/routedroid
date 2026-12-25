@@ -1,10 +1,14 @@
 //! Links over rtnetlink: look up by name, list, configure.
 
+use std::net::{IpAddr, Ipv4Addr};
+
 use anyhow::{Context, Result};
-use netlink_packet_route::RouteNetlinkMessage;
+use netlink_packet_core::{NLM_F_CREATE, NLM_F_EXCL};
+use netlink_packet_route::address::{AddressAttribute, AddressMessage};
 use netlink_packet_route::link::{
     InfoKind, LinkAttribute, LinkFlags, LinkInfo, LinkLayerType, LinkMessage,
 };
+use netlink_packet_route::{AddressFamily, RouteNetlinkMessage};
 use routedroid_helper_ipc::IfName;
 
 use super::netlink;
@@ -82,4 +86,20 @@ pub fn configure(index: u32, alias: &str, mtu: u32) -> Result<()> {
     request.attributes.push(LinkAttribute::Mtu(mtu));
     netlink::change(RouteNetlinkMessage::SetLink(request), 0)
         .with_context(|| format!("configure link #{index}"))
+}
+
+pub fn add_address(index: u32, addr: Ipv4Addr) -> Result<()> {
+    let mut request = AddressMessage::default();
+    request.header.family = AddressFamily::Inet;
+    request.header.prefix_len = 32;
+    request.header.index = index;
+    request.attributes = vec![
+        AddressAttribute::Local(IpAddr::V4(addr)),
+        AddressAttribute::Address(IpAddr::V4(addr)),
+    ];
+    netlink::change(
+        RouteNetlinkMessage::NewAddress(request),
+        NLM_F_CREATE | NLM_F_EXCL,
+    )
+    .with_context(|| format!("add {addr}/32 to link #{index}"))
 }

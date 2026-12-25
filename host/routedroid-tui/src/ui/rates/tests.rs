@@ -85,7 +85,8 @@ fn an_active_connection_at_80x24_shows_its_graph_and_keeps_its_hints() {
     app.apply(Incoming::Devices(vec![device]));
     app.apply(Incoming::Connections(vec![ConnectionInfo {
         serial: "85e49002".into(),
-        lan_if: "lan0".into(),
+        lan_if: Some("lan0".into()),
+        nat: false,
         tun: "phone0".into(),
         name: None,
         mtu: 1400,

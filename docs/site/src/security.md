@@ -49,6 +49,9 @@ An NSS module that calls a directory server over the network itself, such as the
 
 ## The phone on the LAN
 
+This is LAN mode. A [NAT](nat.md) phone, allowed only by a `[nat]` policy, reaches the PC
+and whatever the PC reaches through the listed interfaces, and nothing can reach it.
+
 Each phone's nftables table limits it to its own address and its LAN. It cannot reach the
 PC's other interfaces, other phones, or addresses it was not given. Its traffic leaves only
 through its LAN.

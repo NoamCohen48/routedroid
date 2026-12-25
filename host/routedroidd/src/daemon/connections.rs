@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use routedroid_helper_ipc::IfName;
+use routedroid_helper_ipc::{IfName, Uplink};
 use routedroid_ipc::{ConnectionInfo, ConnectionState, InterfaceInfo, Outcome};
 
 use super::DeviceConnection;
@@ -27,11 +27,11 @@ use crate::host_network;
 
 type Table = HashMap<String, DeviceConnection>;
 
-/// A start, accepted: the phone, LAN and TUN it was given.
+/// A start, accepted: the phone, way out and TUN it was given.
 #[derive(Debug)]
 pub struct Accepted {
     pub serial: String,
-    pub lan_if: String,
+    pub link: Uplink,
     /// `None`: leasing one.
     pub phone_ip: Option<std::net::Ipv4Addr>,
     pub tun: IfName,

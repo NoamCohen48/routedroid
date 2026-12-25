@@ -27,7 +27,8 @@ routedroid forget pixel                    # drop it
 ```
 
 `routedroid remember PHONE` takes the serial or the name, and changes only what you give it.
-Its options are those of `start`: `--name`, `--lan-if`, `--phone-ip`, `--mtu`, `--dns`,
+Choosing `--nat` replaces a remembered LAN, and `--lan-if` replaces NAT.
+Its options are those of `start`: `--name`, `--lan-if`, `--nat`, `--phone-ip`, `--mtu`, `--dns`,
 `--no-dns` and `--reconnect-wait`. `--no-auto` keeps the options without connecting on
 plug-in.
 

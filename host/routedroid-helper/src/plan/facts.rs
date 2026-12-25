@@ -25,8 +25,12 @@ pub struct Facts {
 }
 
 impl Facts {
-    pub fn gather(kernel: &impl Kernel, lan_if: &IfName, tun: &IfName) -> Result<Self> {
-        let lan = kernel.link(lan_if)?;
+    /// `lan_if` is `None` for a NAT phone.
+    pub fn gather(kernel: &impl Kernel, lan_if: Option<&IfName>, tun: &IfName) -> Result<Self> {
+        let lan = match lan_if {
+            Some(lan_if) => kernel.link(lan_if)?,
+            None => None,
+        };
         Ok(Self {
             neighbours: match &lan {
                 Some(link) => kernel.neighbours(link.index)?,

@@ -14,15 +14,18 @@ use std::time::Duration;
 
 use anyhow::Result;
 use clap::Parser;
-use routedroid_helper_ipc::{DEFAULT_SOCKET, DeviceId, IfName};
+use routedroid_helper_ipc::{DEFAULT_SOCKET, DeviceId, IfName, Uplink};
 
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Cli {
     #[arg(long, default_value = DEFAULT_SOCKET)]
     socket: PathBuf,
-    #[arg(long)]
-    lan_if: IfName,
+    #[arg(long, required_unless_present = "nat")]
+    lan_if: Option<IfName>,
+    /// A NAT phone, out of every interface the policy allows.
+    #[arg(long, conflicts_with = "lan_if")]
+    nat: bool,
     /// The phone's address; leased from the LAN's DHCP server when absent.
     #[arg(long)]
     phone_ip: Option<Ipv4Addr>,
@@ -61,7 +64,10 @@ fn main() -> Result<()> {
         .init();
     let cli = Cli::parse();
     let args = run::ClientArgs {
-        lan_if: cli.lan_if,
+        link: match cli.lan_if {
+            Some(interface) => Uplink::Lan { interface },
+            None => Uplink::Nat,
+        },
         phone_ip: cli.phone_ip,
         device: DeviceId::from_serial(&cli.serial),
         tun: cli.tun,

@@ -86,6 +86,7 @@ fn the_interface_is_picked_with_the_arrows() {
         default_route: false,
         phone_addresses: vec![],
         dhcp: false,
+        nat: false,
         ineligible: None,
     };
     app.apply(Incoming::Interfaces(vec![
@@ -109,6 +110,9 @@ fn paste_and_toggle_fill_the_form() {
     press(&mut app, KeyCode::Char('s'));
     paste(&mut app, "eno1\n");
     assert_eq!(form_value(&app).lan_if.value(), "eno1 ");
+    press(&mut app, KeyCode::BackTab);
+    press(&mut app, KeyCode::Char(' '));
+    assert!(form_value(&app).nat);
     press(&mut app, KeyCode::BackTab);
     press(&mut app, KeyCode::Char(' '));
     assert!(form_value(&app).allow_network_adb);

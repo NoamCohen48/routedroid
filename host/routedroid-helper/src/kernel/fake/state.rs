@@ -69,6 +69,7 @@ impl State {
         self.links.remove(&name);
         self.routes.retain(|r| r.oif != Some(index));
         self.proxies.retain(|p| p.index != index);
+        self.addresses.retain(|a| a.index != index);
         self.forwarding.remove(&name);
     }
 }

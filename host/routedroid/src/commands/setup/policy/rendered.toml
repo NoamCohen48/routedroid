@@ -3,6 +3,8 @@
 # address leased from the LAN's DHCP server (inside `phone_addresses` too, if
 # any are listed). Owned by root, not writable by group or others, or the
 # helper refuses every session. `routedroid interfaces` shows what it allows.
+# `[nat]` lets a phone sit behind this computer instead, its traffic going out
+# of the interfaces listed there ("*": any).
 # Written by `sudo routedroid setup`; edit freely.
 
 [[interface]]

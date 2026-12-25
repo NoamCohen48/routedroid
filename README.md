@@ -5,6 +5,9 @@ phone gets its own IPv4 address there, leased from the LAN's DHCP server or chos
 Other machines on the LAN can reach it, and its traffic leaves through that LAN. Nothing on
 the phone is rooted, and nothing on the LAN changes.
 
+Or, in [NAT mode](docs/site/src/nat.md), the phone gets a private address and shares all of
+the PC's connections: several LANs, the Internet, a VPN.
+
 Packets travel as raw IPv4 over `adb reverse` into an Android `VpnService`. On the PC a TUN
 device, a `/32` route and proxy ARP on the LAN interface make the address answer.
 
@@ -111,6 +114,14 @@ phone_addresses = ["192.168.1.200/29"]       # and may ask for one of these (bou
 The file must stay root-owned and not writable by group or others, or the helper refuses
 every session. An interface missing from the file, or one with neither key, admits no phone.
 
+[NAT mode](docs/site/src/nat.md) is allowed separately: `sudo routedroid setup --nat`,
+which writes:
+
+```toml
+[nat]
+interfaces = ["*"]                           # or names, to allow only those
+```
+
 Check the setup with `routedroid doctor`. It reports:
 
 - adb and its phones;
@@ -124,6 +135,7 @@ Check the setup with `routedroid doctor`. It reports:
 routedroid devices                          # phones adb sees, and whether they can be used
 routedroid start                            # the one phone, on the one allowed LAN; Ctrl-C disconnects
 routedroid start SERIAL --lan-if eno1       # which phone and LAN, when there are several
+routedroid start --nat                      # or share the PC's connections (setup --nat first)
 routedroid start SERIAL --phone-ip 192.168.1.201   # a chosen address instead of a lease
 routedroid start SERIAL --name pixel --remember    # and connect it whenever it is plugged in
 routedroid status                           # connections, their address and lease, traffic
@@ -200,20 +212,20 @@ nothing else.
 | `routedroidd` | you (`systemctl --user`) | adb, the packet relay, the control socket in `$XDG_RUNTIME_DIR` |
 | `routedroid-helper` | root, one instance per connection (socket activation) | only what `/etc/routedroid/helper.toml` allows, for members of group `routedroid` |
 
-The helper takes typed requests only. A start names a LAN interface, a TUN name (`phoneN`),
-and optionally an address. The helper derives everything else, and the policy check comes
+The helper takes typed requests only. A start names a LAN interface (or NAT and its
+interfaces), a TUN name (`phoneN`), and optionally an address. The helper derives everything else, and the policy check comes
 before any kernel change or packet. Each change is undone
 when the connection ends. If a helper instance dies, even by SIGKILL, systemd runs
 `routedroid-helper cleanup`, which finds what is left by its tags and undoes it. Undo removes
-only objects with Routedroid's tags. The LAN interface's `forwarding` is switched back
-only when the last phone on it leaves, and only if nothing else (Docker, say) turned on
+only objects with Routedroid's tags. An interface's `forwarding` is switched back
+only when the last phone using it leaves, and only if nothing else (Docker, say) turned on
 forwarding for the whole PC meanwhile. Details are in
 [the helper's README](host/routedroid-helper/README.md) and
 [the architecture](.docs/architecture.md).
 
 The phone accepts a session only from the PC that wrote its one-time secret over adb, and only
-after you grant VPN permission. A phone holds one connection at a time. It cannot reach the
-PC's other interfaces, other phones, or addresses it was not given.
+after you grant VPN permission. A phone holds one connection at a time. It cannot reach other
+phones, use addresses it was not given, or, on a LAN, reach the PC's other interfaces.
 
 ## Firewalls
 
@@ -292,7 +304,7 @@ new version.
 
 - IPv4 only: the phone has no IPv6 while connected.
 - One LAN per phone. Android picks one source address, so a second LAN could not be answered
-  correctly.
+  correctly. NAT mode reaches several, but nothing can reach a NAT phone.
 - Not an Ethernet bridge: no broadcast or multicast discovery (mDNS, SSDP) reaches the phone.
 - Networks that allow one MAC per port to hold one address (strict DHCP snooping, 802.1X with
   a single host, some captive portals), and networks that block proxy ARP, do not work.
@@ -308,7 +320,7 @@ new version.
 | `host/` | Rust workspace: daemon, CLI, TUI, root helper, DHCP client, wire protocol, IPC crates, fuzz targets; `install.sh` and `packaging/` (.deb, .rpm) |
 | `android/` | The app (`VpnService`), its protocol library and a hostile test app ([README](android/README.md)) |
 | `protocol/` | The wire protocol ([version 1](protocol/version-1.md)) and its golden fixtures |
-| `integration-tests/` | Rootless namespace rigs for the helper (kill matrix, multi-session, DHCP), emulator rigs, and a [KVM lab](integration-tests/vm/README.md) with real root, systemd and a USB phone |
+| `integration-tests/` | Rootless namespace rigs for the helper (kill matrix, multi-session, NAT, DHCP), emulator rigs, and a [KVM lab](integration-tests/vm/README.md) with real root, systemd and a USB phone |
 | `docs/site/` | The [documentation site](https://noamcohen48.github.io/routedroid/), an mdBook (`mdbook serve docs/site`) |
 | `.docs/` | Architecture and decisions |
 

@@ -83,7 +83,9 @@ pub async fn serve(
     let session = match started {
         Ok(session) => session,
         Err(e) => {
-            lease::give_back(&mut client, bound.as_ref()).await;
+            if let Some(client) = &mut client {
+                lease::give_back(client, bound.as_ref()).await;
+            }
             let _ = conn
                 .send_control(&error(ErrorCode::StartFailed, format!("{e:#}")))
                 .await;
@@ -91,7 +93,7 @@ pub async fn serve(
         }
     };
     let plan = session.plan();
-    let phone_ip = plan.request().phone_ip;
+    let phone_ip = plan.phone_ip();
     info!(session = %plan.session(), tun = %plan.request().tun, phone = %phone_ip, leased = bound.is_some(),
           gateway = ?plan.gateway(), "session active");
     env.hook.at("active");
@@ -101,13 +103,16 @@ pub async fn serve(
     let watcher = Watcher::spawn(
         Arc::clone(&env),
         plan.clone(),
-        session.lan_forwarding().clone(),
+        session.record().clone(),
         lost.clone(),
     );
-    let keeper = keeper::spawn(client, bound, phone_ip, lost);
+    // A NAT address is nobody else's to claim: there is nothing to hold.
+    let keeper = client.map(|client| keeper::spawn(client, bound, phone_ip, lost));
     let ended = relay_session(&conn, &session, lease, shutdown, &mut kept).await;
-    keeper.abort();
-    let _ = keeper.await;
+    if let Some(keeper) = keeper {
+        keeper.abort();
+        let _ = keeper.await;
+    }
     // It must not wait for room to say why, now that nobody reads it.
     drop(kept);
     watcher.stop().await;
@@ -140,9 +145,9 @@ async fn relay_session(
     let started = Reply::Started {
         session: plan.session().to_string(),
         tun: plan.request().tun.clone(),
-        phone_ip: plan.request().phone_ip,
+        phone_ip: plan.phone_ip(),
         host_ip: plan.host_ip(),
-        lan_prefix: plan.lan_prefix(),
+        lan_prefix: plan.prefix(),
         lease,
     };
     if let Err(e) = conn.send_control(&started).await {
@@ -157,7 +162,7 @@ async fn relay_session(
     Relay {
         conn,
         tun: &tun,
-        phone_ip: request.phone_ip,
+        phone_ip: plan.phone_ip(),
         mtu: request.mtu as usize,
     }
     .run(shutdown, kept)

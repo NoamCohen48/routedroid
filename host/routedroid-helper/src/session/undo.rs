@@ -41,16 +41,19 @@ fn delete_proxies(kernel: &impl Kernel, record: &Record) -> Result<()> {
     Ok(())
 }
 
-/// Another session on the same LAN, even a dead one, restores it in turn.
+/// Another session on the same interface, even a dead one, restores it in
+/// turn.
 fn restore_forwarding(kernel: &impl Kernel, records: &Records, record: &Record) -> Result<()> {
-    let shared = records
-        .readable()?
-        .iter()
-        .any(|r| r.lan_if == record.lan_if && r.session != record.session);
-    if shared {
-        return Ok(());
+    let others = records.readable()?;
+    for (interface, before) in record.claims() {
+        let shared = others
+            .iter()
+            .any(|r| r.session != record.session && r.claimed(interface));
+        if !shared {
+            before.restore(kernel, interface)?;
+        }
     }
-    record.lan_forwarding.restore(kernel, &record.lan_if)
+    Ok(())
 }
 
 fn delete_table(kernel: &impl Kernel, record: &Record) -> Result<()> {
@@ -66,8 +69,11 @@ fn release(kernel: &impl Kernel, record: &Record) -> Result<()> {
     let Some(lease) = &record.lease else {
         return Ok(());
     };
-    if kernel.link(&record.lan_if)?.is_none() {
-        warn!(lan_if = %record.lan_if, address = %lease.address,
+    let Some(lan_if) = &record.lan_if else {
+        return Ok(());
+    };
+    if kernel.link(lan_if)?.is_none() {
+        warn!(%lan_if, address = %lease.address,
               "cannot RELEASE: the interface is gone; the lease will expire");
         return Ok(());
     }

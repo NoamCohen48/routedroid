@@ -110,6 +110,16 @@ impl Kernel for Fake {
         })
     }
 
+    fn add_address(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        let mut state = self.call("add_address")?;
+        state.addresses.push(Address {
+            index,
+            addr,
+            prefix: 32,
+        });
+        Ok(())
+    }
+
     fn add_route(&self, route: &HostRoute) -> Result<()> {
         self.call("add_route")?.add_route(route)
     }
@@ -175,13 +185,13 @@ impl Kernel for Fake {
         Ok(())
     }
 
-    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()> {
+    fn set_guard(&self, firewall: &Firewall, guarded: &[IfName]) -> Result<()> {
         let mut state = self.call("set_guard")?;
         let name = table_name(&firewall.tun);
         if !state.tables.contains_key(&name) {
             bail!("flush chain inet {name} guard: ENOENT");
         }
-        if on {
+        if !guarded.is_empty() {
             state.guarded.insert(name);
         } else {
             state.guarded.remove(&name);

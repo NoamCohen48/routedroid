@@ -18,12 +18,13 @@ pub enum Request {
     Hello {
         version: u32,
     },
-    /// Bring up one phone. The helper derives the host address and LAN
-    /// prefix from `lan_if` itself; the controller cannot pick them.
-    /// Without `phone_ip` the helper leases one from the LAN's DHCP server
-    /// under an identity derived from `device` and `lan_if`'s MAC.
+    /// Bring up one phone, on a LAN or behind NAT (see [`Uplink`]). The
+    /// helper derives the host address and prefix itself; the controller
+    /// cannot pick them. Without `phone_ip`, on a LAN the helper leases one
+    /// from its DHCP server under an identity derived from `device` and the
+    /// interface's MAC; behind NAT it takes a free one of the NAT subnet.
     Start {
-        lan_if: IfName,
+        link: Uplink,
         phone_ip: Option<Ipv4Addr>,
         device: DeviceId,
         tun: IfName,
@@ -45,6 +46,17 @@ pub enum Request {
     Inspect,
     /// Make those changes; answered with `Reply::Repaired`.
     Repair,
+}
+
+/// How a phone reaches the network.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Uplink {
+    /// A host of its own on the LAN of one interface.
+    Lan { interface: IfName },
+    /// A private address behind this computer, which routes and masquerades
+    /// its traffic out of the interfaces the policy allows.
+    Nat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

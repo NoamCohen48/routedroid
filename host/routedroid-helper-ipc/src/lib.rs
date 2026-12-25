@@ -17,12 +17,12 @@ pub use device::{BadDeviceId, DeviceId};
 pub use finding::Finding;
 pub use ifname::{IfName, IfNameError};
 pub use interface::{Interface, Net};
-pub use message::{ErrorCode, Lease, Reply, Request};
+pub use message::{ErrorCode, Lease, Reply, Request, Uplink};
 pub use seqpacket::{Activated, Activation, Listener, SeqPacket};
 
 /// Bumped on any incompatible change to [`Request`], [`Reply`] or the
 /// datagram layout. The helper refuses a controller that says otherwise.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Every TUN the helper creates is named with this prefix; it refuses others.
 pub const TUN_PREFIX: &str = "phone";

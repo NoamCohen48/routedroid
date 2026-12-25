@@ -28,7 +28,7 @@ routedroid --json disconnect SERIAL       # or several, or --all
 - `connect` is safe to repeat: a connected phone returns `"ok": true` with
   `"already_connected": true`.
 - `connect` and `disconnect` print an array, one object per phone. `connect`: `serial`,
-  `ok`, `state`, `phone_ip`, `lan_if`, `error`. `disconnect`: `serial`, then `result`
+  `ok`, `state`, `phone_ip`, `lan_if` (or `nat`), `error`. `disconnect`: `serial`, then `result`
   (`clean` or `failed`), or `error` if there was nothing to disconnect.
 - Do not use `start` without `--detach`: it blocks until the connection ends.
 
@@ -44,11 +44,16 @@ tap through the dialog yourself unless the user asked you to.
 ```sh
 routedroid connect SERIAL --lan-if eno1                 # when the policy allows several LANs
 routedroid connect SERIAL --phone-ip 192.168.1.201      # a chosen address instead of DHCP
+routedroid connect SERIAL --nat                         # share all the PC's connections instead
 routedroid connect SERIAL --name pixel --remember       # name it; auto-connect when plugged in
 routedroid --json phones                                # remembered phones
 routedroid forget pixel
 routedroid --json interfaces                            # which LANs phones may join, and why not
 ```
+
+With `--nat` the phone reaches what the PC reaches, but nothing can reach the phone: do not
+use it to get at a server on the phone. The policy must allow it (`sudo routedroid setup
+--nat`).
 
 A serial like `127.0.0.1:15561` or `192.168.1.7:5555` is adb over the network (some emulator
 pools, wireless debugging). It is refused unless you pass `--allow-network-adb`, which is

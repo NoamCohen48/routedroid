@@ -3,12 +3,13 @@
 
 use anyhow::{Result, bail};
 use routedroid_ipc::{
-    Calls, ConnectionInfo, ConnectionState, DaemonError, DeviceInfo, Kind, Request, Response,
+    Calls, ConnectionInfo, ConnectionState, DaemonError, DeviceInfo, Kind, Request, Response, via,
 };
 
 use super::ConnectArgs;
 use super::report::Phone;
 use crate::commands::answer;
+use crate::commands::options::Options;
 use crate::commands::phones::remember;
 use crate::exit::Failure;
 
@@ -104,14 +105,14 @@ async fn one(calls: &Calls, args: &ConnectArgs, target: Option<String>) -> Resul
         Some(info) => already(args, info)?,
         None => {
             let request = Request::Start(args.attach.request(target));
-            let (serial, name, lan_if, phone_ip, tun) = answer!(
+            let (serial, name, lan_if, nat, phone_ip, tun) = answer!(
                 calls.call_ok(request).await?,
-                Response::Started { serial, name, lan_if, phone_ip, tun } =>
-                    (serial, name, lan_if, phone_ip, tun)
+                Response::Started { serial, name, lan_if, nat, phone_ip, tun } =>
+                    (serial, name, lan_if, nat, phone_ip, tun)
             );
             let mut phone = Phone::new(serial);
             (phone.name, phone.phone_ip) = (name, phone_ip);
-            (phone.lan_if, phone.tun) = (Some(lan_if), Some(tun));
+            (phone.lan_if, phone.nat, phone.tun) = (lan_if, nat, Some(tun));
             phone
         }
     };
@@ -139,12 +140,10 @@ pub fn already(args: &ConnectArgs, info: &ConnectionInfo) -> Result<Phone> {
         return refuse(format!("{serial} is still disconnecting: try again"));
     }
     let options = &args.attach.options;
-    if let Some(lan_if) = &options.lan_if
-        && *lan_if != info.lan_if
-    {
+    if other_way(options, info) {
         return refuse(format!(
             "{serial} is already connected on {}: disconnect it first",
-            info.lan_if
+            via(info.lan_if.as_deref())
         ));
     }
     let held = info.network.as_ref().map(|n| n.phone_ip);
@@ -159,6 +158,15 @@ pub fn already(args: &ConnectArgs, info: &ConnectionInfo) -> Result<Phone> {
     phone.update(info);
     phone.already_connected = true;
     Ok(phone)
+}
+
+/// Whether the options ask to reach the network otherwise than `info` does.
+fn other_way(options: &Options, info: &ConnectionInfo) -> bool {
+    match (&options.lan_if, options.nat) {
+        (Some(lan_if), _) => info.lan_if.as_ref() != Some(lan_if),
+        (None, true) => !info.nat,
+        (None, false) => false,
+    }
 }
 
 pub async fn status(calls: &Calls) -> Result<Vec<ConnectionInfo>> {

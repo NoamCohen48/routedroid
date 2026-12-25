@@ -34,6 +34,15 @@ fn flags_choose_without_asking() {
 }
 
 #[test]
+fn nat_alone_chooses_no_lan() {
+    let args = parse(&["--nat"]).unwrap();
+    assert!(args.nat && !args.wants_lan());
+    let both = parse(&["--nat", "--lan-if", "eno1"]).unwrap();
+    assert!(both.wants_lan() && both.nat);
+    assert!(parse(&[]).unwrap().wants_lan());
+}
+
+#[test]
 fn a_bad_block_is_refused_with_why() {
     let error = parse(&["--phone-addresses", "192.168.1.201/29"])
         .unwrap_err()

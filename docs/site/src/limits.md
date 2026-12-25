@@ -2,7 +2,8 @@
 
 - **IPv4 only.** The phone has no IPv6 while connected.
 - **One LAN per phone.** Android picks one source address, so a second LAN could not be
-  answered correctly.
+  answered correctly. For several networks at once, use [NAT mode](nat.md).
+- **No way in with NAT.** Nothing outside the PC can reach a NAT phone.
 - **Not an Ethernet bridge.** No broadcast or multicast discovery (mDNS, SSDP) reaches the
   phone.
 - **Some networks refuse it.** Networks that allow one address per MAC on a port (strict

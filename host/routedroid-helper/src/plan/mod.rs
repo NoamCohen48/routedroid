@@ -4,12 +4,12 @@
 
 use std::net::Ipv4Addr;
 
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use routedroid_dhcp::Held;
-use routedroid_helper_ipc::IfName;
+use routedroid_helper_ipc::{IfName, Uplink};
 
-use crate::kernel::{Egress, Firewall, Kernel};
-use crate::policy::Policy;
+use crate::kernel::{Egress, Firewall, Kernel, Via};
+use crate::policy::{Cidr, Policy, Uplinks};
 use crate::records::Record;
 use crate::session_id::SessionId;
 use crate::survey::unsuitable;
@@ -17,6 +17,7 @@ use crate::survey::unsuitable;
 mod address;
 mod egress;
 mod facts;
+mod nat;
 
 pub use address::exclusions;
 pub use facts::Facts;
@@ -25,12 +26,13 @@ pub use routedroid_helper_ipc::MTU_RANGE;
 pub use routedroid_helper_ipc::TUN_PREFIX;
 
 /// The controller's `Start`, already type-checked by the IPC layer, with
-/// the phone's address settled: the requested one, or the leased one with
+/// a LAN phone's address settled: the requested one, or the leased one with
 /// its lease.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    pub lan_if: IfName,
-    pub phone_ip: Ipv4Addr,
+    pub link: Uplink,
+    /// `None` only behind NAT: the plan takes a free one.
+    pub phone_ip: Option<Ipv4Addr>,
     /// Must be the TUN's name if `exact_tun`, else only the first choice.
     pub tun: IfName,
     pub exact_tun: bool,
@@ -40,13 +42,29 @@ pub struct Request {
     pub router: Option<Ipv4Addr>,
 }
 
+/// How the phone reaches the network, as decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Path {
+    Lan {
+        lan_if: IfName,
+        egress: Egress,
+    },
+    /// The host routes and masquerades its traffic; `subnet` is where its
+    /// private address is from.
+    Nat {
+        uplinks: Uplinks,
+        subnet: Cidr,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     session: SessionId,
     request: Request,
+    phone_ip: Ipv4Addr,
     host_ip: Ipv4Addr,
-    lan_prefix: u8,
-    egress: Egress,
+    prefix: u8,
+    path: Path,
 }
 
 impl Plan {
@@ -57,26 +75,53 @@ impl Plan {
         facts: &Facts,
     ) -> Result<Self> {
         let Request {
-            lan_if,
-            phone_ip,
             tun,
             exact_tun,
             mtu,
-            lease,
-            router,
+            ..
         } = &request;
-        let phone_ip = *phone_ip;
         ensure!(
             tun.as_str().starts_with(TUN_PREFIX),
             "TUN name must start with {TUN_PREFIX:?}"
         );
-        ensure!(tun != lan_if, "TUN and LAN interface are the same");
         ensure!(
             MTU_RANGE.contains(mtu),
             "MTU {mtu} is outside {MTU_RANGE:?}"
         );
-        match lease {
-            None => policy.check(lan_if, phone_ip)?,
+        ensure!(!exact_tun || !facts.tun_exists, "{tun} already exists");
+        match &request.link {
+            Uplink::Lan { interface } => {
+                let lan_if = interface.clone();
+                Self::lan(session, request, lan_if, policy, facts)
+            }
+            Uplink::Nat => {
+                let nat = policy.nat().context(NAT_NOT_ALLOWED)?;
+                let uplinks = nat.uplinks()?;
+                let subnet = nat.subnet();
+                let (host_ip, phone_ip) = nat::addresses(subnet, request.phone_ip, facts)?;
+                Ok(Self {
+                    session,
+                    phone_ip,
+                    host_ip,
+                    prefix: subnet.prefix(),
+                    path: Path::Nat { uplinks, subnet },
+                    request,
+                })
+            }
+        }
+    }
+
+    fn lan(
+        session: SessionId,
+        request: Request,
+        lan_if: IfName,
+        policy: &Policy,
+        facts: &Facts,
+    ) -> Result<Self> {
+        let phone_ip = request.phone_ip.context("a LAN phone needs its address")?;
+        ensure!(request.tun != lan_if, "TUN and LAN interface are the same");
+        match &request.lease {
+            None => policy.check(&lan_if, phone_ip)?,
             Some(held) => {
                 ensure!(
                     held.address == phone_ip && held.iface == lan_if.as_str(),
@@ -84,7 +129,7 @@ impl Plan {
                     held.address,
                     held.iface
                 );
-                policy.check_leased(lan_if, phone_ip)?;
+                policy.check_leased(&lan_if, phone_ip)?;
             }
         }
         let Some(lan) = &facts.lan else {
@@ -93,15 +138,14 @@ impl Plan {
         if let Some(reason) = unsuitable(lan, &[]) {
             bail!("{lan_if} cannot carry phones: {reason}");
         }
-        ensure!(!exact_tun || !facts.tun_exists, "{tun} already exists");
-        let host = address::check(phone_ip, lan_if, lan.index, facts)?;
-        let egress = egress::plan(phone_ip, *router, lan.index, &host, facts)?;
-
+        let host = address::check(phone_ip, &lan_if, lan.index, facts)?;
+        let egress = egress::plan(phone_ip, request.router, lan.index, &host, facts)?;
         Ok(Self {
             session,
+            phone_ip,
             host_ip: host.addr,
-            lan_prefix: host.prefix,
-            egress,
+            prefix: host.prefix,
+            path: Path::Lan { lan_if, egress },
             request,
         })
     }
@@ -114,27 +158,37 @@ impl Plan {
         &self.request
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn phone_ip(&self) -> Ipv4Addr {
+        self.phone_ip
+    }
+
     pub fn host_ip(&self) -> Ipv4Addr {
         self.host_ip
     }
 
-    pub fn lan_prefix(&self) -> u8 {
-        self.lan_prefix
+    /// The LAN's prefix length, or the NAT subnet's.
+    pub fn prefix(&self) -> u8 {
+        self.prefix
     }
 
-    /// The phone's gateway on the LAN; `None` confines it to the LAN.
+    /// The phone's gateway on the LAN; `None` confines it to the LAN, and
+    /// says nothing about a NAT phone.
     pub fn gateway(&self) -> Option<Ipv4Addr> {
-        self.egress.gateway
+        match &self.path {
+            Path::Lan { egress, .. } => egress.gateway,
+            Path::Nat { .. } => None,
+        }
     }
 
-    pub fn egress(&self) -> &Egress {
-        &self.egress
-    }
-
-    /// Take the first free `phoneN` instead if the TUN's name is taken and
-    /// need not be kept. Right under the lock: several users' daemons, each
-    /// knowing only its own phones, all ask for `phone0`.
-    pub fn settle_tun(&mut self, kernel: &impl Kernel, others: &[Record]) -> Result<()> {
+    /// What must be settled under the lock, against the other sessions: a
+    /// TUN name that need not be kept gives way to the first free `phoneN`
+    /// (several users' daemons, each knowing only its own phones, all ask
+    /// for `phone0`), and a NAT address nobody asked for to a free one.
+    pub fn settle(&mut self, kernel: &impl Kernel, others: &[Record]) -> Result<()> {
         let links = kernel.links()?;
         let taken = |name: &IfName| {
             links.iter().any(|link| link.name == name.as_str())
@@ -146,25 +200,32 @@ impl Plan {
                 .find(|name| !taken(name))
                 .expect("a free phoneN");
         }
+        if let Path::Nat { subnet, .. } = &self.path
+            && self.request.phone_ip.is_none()
+        {
+            let used: Vec<Ipv4Addr> = others.iter().map(|other| other.phone_ip).collect();
+            let routes = kernel.routes()?;
+            self.phone_ip = nat::free(*subnet, &routes, &used)?;
+        }
         Ok(())
     }
 
     pub fn firewall(&self) -> Firewall {
-        let Request {
-            lan_if,
-            phone_ip,
-            tun,
-            ..
-        } = self.request.clone();
         Firewall {
-            tun,
-            lan_if,
-            phone_ip,
+            tun: self.request.tun.clone(),
+            via: match &self.path {
+                Path::Lan { lan_if, .. } => Via::Lan(lan_if.clone()),
+                Path::Nat { uplinks, .. } => Via::Nat(uplinks.clone()),
+            },
+            phone_ip: self.phone_ip,
             host_ip: self.host_ip,
             tag: self.session.tag(),
         }
     }
 }
+
+const NAT_NOT_ALLOWED: &str = "the policy does not allow NAT phones (no [nat] in it; \
+                               `sudo routedroid setup --nat` adds one)";
 
 #[cfg(test)]
 impl Plan {

@@ -60,7 +60,7 @@ impl DeviceConnections {
         };
         let accepted = Accepted {
             serial: start.serial.clone(),
-            lan_if: start.lan_if.to_string(),
+            link: start.link.clone(),
             phone_ip: start.phone_ip,
             tun: tun.clone(),
         };

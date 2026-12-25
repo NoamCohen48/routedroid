@@ -39,6 +39,9 @@ LAN host ── LAN ── eno1 (proxy ARP) ── phone0 (TUN) ── adb ─�
 When the connection ends, the helper undoes every change, in reverse order, and releases the
 lease.
 
+In [NAT mode](nat.md), step 1 differs: the phone gets a private address, there is no lease,
+proxy ARP or routing table of its own, and the nftables table masquerades its traffic.
+
 ## Unplugging
 
 When the phone goes away, the daemon keeps the helper's session: the address, lease, TUN and

@@ -6,14 +6,14 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use routedroid_helper_ipc::{DeviceId, IfName, Reply, Request, SeqPacket, VERSION};
+use routedroid_helper_ipc::{DeviceId, IfName, Reply, Request, SeqPacket, Uplink, VERSION};
 use tracing::{info, warn};
 
 use crate::bench;
 use crate::link::{Incoming, Link, print_lease};
 
 pub struct ClientArgs {
-    pub lan_if: IfName,
+    pub link: Uplink,
     /// `None` leases one.
     pub phone_ip: Option<Ipv4Addr>,
     pub device: DeviceId,
@@ -54,7 +54,7 @@ pub async fn run(socket: &Path, args: ClientArgs) -> Result<()> {
     args.crash("before_start");
     let first = IfName::new("phone0")?;
     let start = Request::Start {
-        lan_if: args.lan_if.clone(),
+        link: args.link.clone(),
         phone_ip: args.phone_ip,
         device: args.device,
         tun: args.tun.clone().unwrap_or(first),

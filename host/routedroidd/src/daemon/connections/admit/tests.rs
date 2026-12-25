@@ -21,6 +21,7 @@ fn link(
             })
             .collect(),
         dhcp,
+        nat: false,
         ineligible: ineligible.map(Into::into),
     }
 }
@@ -76,3 +77,5 @@ fn a_zero_prefix_holds_everything() {
     let any = vec![link("lan0", &[([0, 0, 0, 0], 0)], false, None)];
     assert_eq!(refusal(&any, "lan0", Some([192, 168, 1, 1].into())), None);
 }
+
+mod nat;

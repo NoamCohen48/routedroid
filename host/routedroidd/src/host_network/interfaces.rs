@@ -44,6 +44,7 @@ pub async fn interfaces(socket: &Path) -> Result<Vec<InterfaceInfo>> {
             default_route: i.default_route,
             phone_addresses: i.phone_addresses.into_iter().map(net).collect(),
             dhcp: i.dhcp,
+            nat: i.nat,
             ineligible: i.ineligible,
         })
         .collect())

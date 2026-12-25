@@ -10,6 +10,10 @@
 //! name = "eno1"
 //! phone_addresses = ["192.168.1.200/29"]  # requestable; bounds leases too
 //! dhcp = true                             # default false
+//!
+//! [nat]                                   # absent: no NAT phones
+//! interfaces = ["eno1", "wg0"]            # or ["*"]: any
+//! subnet = "10.82.0.0/24"                 # the phones' private addresses
 //! ```
 
 use std::net::Ipv4Addr;
@@ -21,8 +25,10 @@ use routedroid_helper_ipc::IfName;
 use serde::Deserialize;
 
 mod cidr;
+mod nat;
 
 pub use cidr::{Cidr, mask};
+pub use nat::{Nat, Uplinks};
 
 pub const DEFAULT_PATH: &str = "/etc/routedroid/helper.toml";
 
@@ -31,6 +37,7 @@ pub const DEFAULT_PATH: &str = "/etc/routedroid/helper.toml";
 pub struct Policy {
     #[serde(default, rename = "interface")]
     interfaces: Vec<Interface>,
+    nat: Option<Nat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -81,6 +88,11 @@ impl Policy {
         self.interfaces
             .iter()
             .any(|i| i.name.as_str() == lan_if && i.dhcp)
+    }
+
+    /// The NAT section, if the operator allows NAT phones at all.
+    pub fn nat(&self) -> Option<&Nat> {
+        self.nat.as_ref()
     }
 
     fn interface(&self, lan_if: &IfName) -> Result<&Interface> {
@@ -145,6 +157,9 @@ impl std::str::FromStr for Policy {
                     interface.name
                 );
             }
+        }
+        if let Some(nat) = &policy.nat {
+            nat.check()?;
         }
         Ok(policy)
     }

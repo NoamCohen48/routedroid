@@ -18,6 +18,7 @@ pub fn interfaces() -> Vec<Interface> {
             prefix: 24,
         }],
         dhcp: true,
+        nat: false,
         ineligible: None,
     }]
 }

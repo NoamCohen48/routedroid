@@ -11,6 +11,8 @@ use anyhow::Result;
 use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
 
+use crate::policy::Uplinks;
+
 mod forward_drop;
 mod system;
 
@@ -143,11 +145,20 @@ pub struct Proxy {
     pub protocol: u8,
 }
 
+/// How a session's phone reaches the network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Via {
+    /// On the LAN of this interface.
+    Lan(IfName),
+    /// Behind this host, masqueraded out of these.
+    Nat(Uplinks),
+}
+
 /// What the session firewall is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Firewall {
     pub tun: IfName,
-    pub lan_if: IfName,
+    pub via: Via,
     pub phone_ip: Ipv4Addr,
     pub host_ip: Ipv4Addr,
     /// Written as the table's comment: the owner tag.
@@ -181,6 +192,10 @@ pub trait Kernel: Send + Sync + 'static {
     /// A new TUN (fails if the name exists), alias-tagged, with `mtu`, up.
     fn create_tun(&self, name: &IfName, alias: &str, mtu: u32) -> Result<Self::Tun>;
 
+    /// Give the TUN at `index` the host's address, as a /32; it goes with
+    /// the TUN.
+    fn add_address(&self, index: u32, addr: Ipv4Addr) -> Result<()>;
+
     /// Fails if any route for the destination already exists (no replace).
     fn add_route(&self, route: &HostRoute) -> Result<()>;
 
@@ -204,9 +219,10 @@ pub trait Kernel: Send + Sync + 'static {
     /// Create `inet routedroid_<tun>` atomically, its guard off; fails if
     /// the table exists.
     fn create_firewall(&self, firewall: &Firewall) -> Result<()>;
-    /// While on, the LAN reaches only phones through this host: forwarding
-    /// that Routedroid turned on opens no other way.
-    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()>;
+    /// What arrives on these interfaces reaches only phones through this
+    /// host: forwarding that Routedroid turned on opens no other way.
+    /// Replaces the list; empty turns the guard off.
+    fn set_guard(&self, firewall: &Firewall, guarded: &[IfName]) -> Result<()>;
     fn nft_table(&self, name: &str) -> Result<Option<NftTable>>;
     /// Every `inet` table, by name.
     fn nft_tables(&self) -> Result<Vec<(String, NftTable)>>;

@@ -3,6 +3,8 @@
 //! plan's checks and an RFC 5227 ARP probe, and the DHCP client that probed
 //! it stays to hold it for the session (see `keeper`).
 //!
+//! A NAT phone needs none of that: its address is private to this host.
+//!
 //! The policy is checked before any packet is sent, and a lease that turns
 //! out unusable is given back at once.
 
@@ -11,7 +13,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
 use routedroid_dhcp::{ArpMode, Bound, Client, PROBE};
-use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName};
+use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName, Uplink};
 use tokio::task::spawn_blocking;
 
 use super::controller::Controller;
@@ -26,7 +28,7 @@ use crate::session_id::SessionId;
 /// The controller's `Start`, as received.
 #[derive(Debug)]
 pub struct Start {
-    pub lan_if: IfName,
+    pub link: Uplink,
     pub phone_ip: Option<Ipv4Addr>,
     pub device: DeviceId,
     pub tun: IfName,
@@ -46,10 +48,11 @@ fn refused(reason: anyhow::Error) -> Unsettled {
     Unsettled::Refused(ErrorCode::Refused, reason)
 }
 
-/// The plan, and the client that holds its address (and lease, if any).
+/// The plan, and on a LAN the client that holds its address (and lease, if
+/// any).
 pub struct Settled {
     pub plan: Plan,
-    pub client: Client,
+    pub client: Option<Client>,
     pub bound: Option<Bound>,
 }
 
@@ -59,14 +62,48 @@ pub async fn settle(
     controller: &mut Controller<'_>,
 ) -> Result<Settled, Unsettled> {
     let Start {
-        lan_if,
+        link,
         phone_ip,
         device,
         tun,
         exact_tun,
         mtu,
     } = start;
-    let (policy, facts) = read(env, &lan_if, &tun).await.map_err(refused)?;
+    let request = Request {
+        link,
+        phone_ip,
+        tun,
+        exact_tun,
+        mtu,
+        lease: None,
+        router: None,
+    };
+    match &request.link {
+        Uplink::Lan { interface } => {
+            let lan_if = interface.clone();
+            lan(env, request, lan_if, device, controller).await
+        }
+        Uplink::Nat => {
+            let (policy, facts) = read(env, None, &request.tun).await.map_err(refused)?;
+            let plan = SessionId::random().and_then(|id| Plan::build(id, request, &policy, &facts));
+            Ok(Settled {
+                plan: plan.map_err(refused)?,
+                client: None,
+                bound: None,
+            })
+        }
+    }
+}
+
+async fn lan(
+    env: &Arc<Env<System>>,
+    mut request: Request,
+    lan_if: IfName,
+    device: DeviceId,
+    controller: &mut Controller<'_>,
+) -> Result<Settled, Unsettled> {
+    let (phone_ip, tun, exact_tun) = (request.phone_ip, request.tun.clone(), request.exact_tun);
+    let (policy, facts) = read(env, Some(&lan_if), &tun).await.map_err(refused)?;
     match phone_ip {
         Some(ip) => policy.check(&lan_if, ip),
         None => policy.check_dhcp(&lan_if),
@@ -87,7 +124,7 @@ pub async fn settle(
             client.exclude(exclusions(&facts));
             let bound = lease(&mut client, &lan_if, controller).await?;
             // Read again: the kernel may have changed during the lease.
-            match read(env, &lan_if, &tun).await {
+            match read(env, Some(&lan_if), &tun).await {
                 Ok((_, facts)) => (Some(bound), facts),
                 Err(e) => {
                     give_back(&mut client, Some(&bound)).await;
@@ -96,16 +133,9 @@ pub async fn settle(
             }
         }
     };
-    let phone_ip = phone_ip.or(bound.as_ref().map(|b| b.lease.address));
-    let request = Request {
-        lan_if,
-        phone_ip: phone_ip.expect("requested or leased"),
-        tun,
-        exact_tun,
-        mtu,
-        lease: bound.as_ref().map(|b| b.lease.held()),
-        router: bound.as_ref().and_then(|b| b.lease.router),
-    };
+    request.phone_ip = phone_ip.or(bound.as_ref().map(|b| b.lease.address));
+    request.lease = bound.as_ref().map(|b| b.lease.held());
+    request.router = bound.as_ref().and_then(|b| b.lease.router);
     let plan = SessionId::random().and_then(|id| Plan::build(id, request, &policy, &facts));
     let plan = match plan {
         Ok(plan) => plan,
@@ -116,37 +146,40 @@ pub async fn settle(
     };
     if bound.is_none() {
         controller
-            .unless_gone(probe(&mut client, &plan))
+            .unless_gone(probe(&mut client, &plan, &lan_if))
             .await
             .map_err(Unsettled::Gone)??;
     }
     Ok(Settled {
         plan,
-        client,
+        client: Some(client),
         bound,
     })
 }
 
 /// The policy and the kernel's state, both read fresh.
-async fn read(env: &Arc<Env<System>>, lan_if: &IfName, tun: &IfName) -> Result<(Policy, Facts)> {
-    let (env, lan_if, tun) = (Arc::clone(env), lan_if.clone(), tun.clone());
+async fn read(
+    env: &Arc<Env<System>>,
+    lan_if: Option<&IfName>,
+    tun: &IfName,
+) -> Result<(Policy, Facts)> {
+    let (env, lan_if, tun) = (Arc::clone(env), lan_if.cloned(), tun.clone());
     spawn_blocking(move || {
         let policy = Policy::load(&env.policy)?;
-        Ok((policy, Facts::gather(&env.kernel, &lan_if, &tun)?))
+        Ok((policy, Facts::gather(&env.kernel, lan_if.as_ref(), &tun)?))
     })
     .await
     .context("reading the policy and the kernel panicked")?
 }
 
 /// A requested address must not answer ARP: someone else has it.
-async fn probe(client: &mut Client, plan: &Plan) -> Result<(), Unsettled> {
-    let request = plan.request();
-    let ip = request.phone_ip;
+async fn probe(client: &mut Client, plan: &Plan, lan_if: &IfName) -> Result<(), Unsettled> {
+    let ip = plan.phone_ip();
     match client.link().probe(ip, PROBE).await {
         Ok(None) => Ok(()),
         Ok(Some(mac)) => Err(refused(anyhow!(
             "{ip} is in use on {}: {} answers ARP for it",
-            request.lan_if,
+            lan_if,
             routedroid_dhcp::packet::fmt_mac(&mac)
         ))),
         Err(e) => Err(Unsettled::Refused(

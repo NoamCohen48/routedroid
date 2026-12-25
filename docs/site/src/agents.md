@@ -13,7 +13,7 @@ routedroid --json disconnect --all       # or name the phones
 
 A connection belongs to the daemon, so it stays up after `connect` returns. `connect` is
 safe to repeat: a phone already connected counts as success. If it is not connected the way
-you asked (another `--lan-if` or `--phone-ip`), that is an error.
+you asked (another `--lan-if`, `--nat` or `--phone-ip`), that is an error.
 
 ## The skill
 

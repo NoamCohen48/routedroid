@@ -21,7 +21,7 @@ mod screen;
 mod sink;
 
 use super::connections::DeviceConnections;
-use super::spec::ConnectionSpec;
+use super::spec::{ConnectionSpec, wire};
 use crate::fault::{Fault, Kind, Result};
 use crate::session::Counters;
 use sink::StateSink;
@@ -111,10 +111,12 @@ impl DeviceConnection {
 
     pub fn info(&self) -> ConnectionInfo {
         let spec = &self.spec;
+        let (lan_if, nat) = wire(&spec.link);
         ConnectionInfo {
             serial: spec.serial.clone(),
             name: None,
-            lan_if: spec.lan_if.to_string(),
+            lan_if,
+            nat,
             tun: self.tun().to_string(),
             mtu: spec.mtu,
             state: self.state(),

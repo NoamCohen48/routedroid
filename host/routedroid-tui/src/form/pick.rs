@@ -28,6 +28,9 @@ impl StartForm {
 
     /// The blocks the helper allows phones to take on the picked interface.
     pub fn phone_hint(&self) -> Option<String> {
+        if self.nat {
+            return None;
+        }
         let picked = self
             .choices
             .iter()
@@ -41,7 +44,7 @@ impl StartForm {
     }
 
     pub fn picking(&self) -> bool {
-        self.focused == Field::LanIf && !self.choices.is_empty()
+        self.focused == Field::LanIf && !self.nat && !self.choices.is_empty()
     }
 
     /// Pick the next interface, or the previous one, wrapping around.

@@ -11,10 +11,16 @@ fn ip(s: &str) -> Ipv4Addr {
     s.parse().unwrap()
 }
 
+fn lan(name: &str) -> Uplink {
+    Uplink::Lan {
+        interface: IfName::new(name).unwrap(),
+    }
+}
+
 fn request(phone_ip: &str) -> Request {
     Request {
-        lan_if: IfName::new("lan0").unwrap(),
-        phone_ip: ip(phone_ip),
+        link: lan("lan0"),
+        phone_ip: Some(ip(phone_ip)),
         tun: IfName::new("phone0").unwrap(),
         exact_tun: true,
         mtu: 1400,
@@ -82,7 +88,7 @@ fn refusal(phone_ip: &str, facts: &Facts) -> String {
 #[test]
 fn a_free_address_in_policy_is_planned() {
     let plan = build("10.0.0.5", &facts()).unwrap();
-    assert_eq!((plan.host_ip(), plan.lan_prefix()), (ip("10.0.0.2"), 24));
+    assert_eq!((plan.host_ip(), plan.prefix()), (ip("10.0.0.2"), 24));
     assert_eq!(plan.firewall().tag, "routedroid:0000000000000007");
 }
 
@@ -131,7 +137,7 @@ fn only_the_operators_interfaces_and_addresses() {
         "192.168.9.5 is not a phone address the policy allows on lan0"
     );
     let mut other = request("10.0.0.5");
-    other.lan_if = IfName::new("wg0").unwrap();
+    other.link = lan("wg0");
     let refused = Plan::build(
         SessionId::from_raw(7),
         other,

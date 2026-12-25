@@ -52,7 +52,7 @@ The CLI and the TUI are clients of the daemon's control API, and any program can
 
 ```text
 → {"id":1,"type":"version"}
-← {"msg":"response","id":1,"type":"version","daemon":"0.1.0","api":3}
+← {"msg":"response","id":1,"type":"version","daemon":"0.1.0","api":4}
 → {"id":2,"type":"start","serial":"R58M","lan_if":"eno1"}
 ← {"msg":"response","id":2,"type":"started","serial":"R58M","lan_if":"eno1","tun":"phone0"}
 → {"id":3,"type":"subscribe"}
@@ -76,7 +76,8 @@ A failed request is answered with `"type":"error"`, a `kind` and a `message`.
 | `doctor` (`repair`: true or false) | the checks |
 
 Every field of `start` is optional: the daemon picks the phone and LAN as `routedroid start`
-does. The fields are `serial`, `lan_if`, `phone_ip`, `tun`, `mtu`, `dns` (`"auto"`,
+does. The fields are `serial`, `lan_if`, `nat` (`true` for NAT; never
+with `lan_if`), `phone_ip`, `tun`, `mtu`, `dns` (`"auto"`,
 `"none"` or `{"servers": [...]}`), `connect_timeout_secs`, `reconnect_secs` and
 `allow_network_adb`.
 
@@ -92,5 +93,5 @@ does. The fields are `serial`, `lan_if`, `phone_ip`, `tun`, `mtu`, `dns` (`"auto
 The exact shapes are pinned by the golden tests in `host/routedroid-ipc/src/golden.rs`. A Rust
 program can use the `routedroid-ipc` crate, which the CLI and TUI share.
 
-The API is at version 3. A daemon and a client of different versions refuse each other
+The API is at version 4. A daemon and a client of different versions refuse each other
 (exit code 4): restart the daemon after an upgrade.

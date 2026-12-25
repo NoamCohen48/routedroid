@@ -2,6 +2,9 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    /// Join a LAN, or share the computer's connections through NAT.
+    Nat,
+    /// The LAN's interface; unused with NAT.
     LanIf,
     PhoneIp,
     Dns,
@@ -15,7 +18,8 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 10] = [
+    pub const ALL: [Field; 11] = [
+        Field::Nat,
         Field::LanIf,
         Field::PhoneIp,
         Field::Dns,
@@ -30,6 +34,7 @@ impl Field {
 
     pub fn label(self) -> &'static str {
         match self {
+            Field::Nat => "NAT instead of joining a LAN (Space)",
             Field::LanIf => "LAN interface (empty: the one allowed)",
             Field::PhoneIp => "Phone IP (empty: DHCP)",
             Field::Dns => "DNS (empty: automatic, \"none\", or a list)",

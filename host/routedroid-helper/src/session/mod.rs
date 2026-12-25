@@ -9,17 +9,17 @@ use anyhow::{Result, bail};
 use tracing::{error, info, warn};
 
 use crate::env::Env;
-use crate::forwarding::Baseline;
+use crate::forwarding::{self, Baseline};
 use crate::kernel::Kernel;
 use crate::leftover;
-use crate::plan::Plan;
+use crate::plan::{Path, Plan};
 use crate::records::{Record, Records};
 
 mod apply;
 mod repair;
 mod undo;
 
-pub use repair::{Health, repair};
+pub use repair::{Health, Watched, repair};
 pub use undo::undo;
 
 pub struct Session<K: Kernel> {
@@ -38,23 +38,32 @@ impl<K: Kernel> Session<K> {
         let records = Records::lock(&env.state_dir)?;
         leftover::sweep(&env, &records)?;
         let others = records.readable()?;
-        plan.settle_tun(&env.kernel, &others)?;
-        let request = plan.request();
-        let (tun, phone_ip, lan_if) = (&request.tun, request.phone_ip, &request.lan_if);
+        plan.settle(&env.kernel, &others)?;
+        let (tun, phone_ip) = (&plan.request().tun, plan.phone_ip());
         if let Some(other) = others
             .iter()
             .find(|r| r.tun == *tun || r.phone_ip == phone_ip)
         {
             bail!("{tun} or {phone_ip} is held by session {}", other.session);
         }
-        let record = Record {
+        let mut record = Record {
             session: plan.session(),
             tun: tun.clone(),
             phone_ip,
-            lan_if: lan_if.clone(),
-            lan_forwarding: Baseline::read(&env.kernel, &others, lan_if)?,
-            lease: request.lease.clone(),
+            lan_if: None,
+            lan_forwarding: None,
+            uplinks: Vec::new(),
+            lease: plan.request().lease.clone(),
         };
+        match plan.path() {
+            Path::Lan { lan_if, .. } => {
+                record.lan_forwarding = Some(Baseline::read(&env.kernel, &others, lan_if)?);
+                record.lan_if = Some(lan_if.clone());
+            }
+            Path::Nat { uplinks, .. } => {
+                forwarding::claim(&env.kernel, &others, &mut record.uplinks, uplinks)?;
+            }
+        }
         records.write(&record)?;
         env.hook.at("recorded");
         let mut session = Self {
@@ -77,9 +86,9 @@ impl<K: Kernel> Session<K> {
         &self.plan
     }
 
-    /// What the LAN's forwarding was before Routedroid.
-    pub fn lan_forwarding(&self) -> &Baseline {
-        &self.record.lan_forwarding
+    /// The record as the session started.
+    pub fn record(&self) -> &Record {
+        &self.record
     }
 
     pub fn tun(&self) -> Option<&K::Tun> {
@@ -106,7 +115,9 @@ impl<K: Kernel> Session<K> {
             info!(session = %self.record.session, "already undone");
             return Ok(());
         }
-        undo(&self.env, records, &self.record)
+        // The watcher may have claimed interfaces since the start.
+        let record = records.get(self.record.session);
+        undo(&self.env, records, record.as_ref().unwrap_or(&self.record))
     }
 }
 

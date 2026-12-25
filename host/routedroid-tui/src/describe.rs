@@ -46,7 +46,12 @@ pub fn event(event: &Event) -> Option<String> {
         }
         Event::Connection { serial, state } => Some(format!("{serial}: {state}")),
         Event::Network { serial, network } => {
-            Some(format!("{serial}: on the LAN as {}", network.phone_ip))
+            let place = if network.nat {
+                "behind NAT"
+            } else {
+                "on the LAN"
+            };
+            Some(format!("{serial}: {place} as {}", network.phone_ip))
         }
         Event::Traffic { .. } => None,
         // Logged by the device table, when the list changes.

@@ -20,6 +20,7 @@ fn link(
             .into_iter()
             .collect(),
         default_route,
+        nat: false,
         phone_addresses: vec![],
         dhcp: false,
         ineligible: ineligible.map(Into::into),

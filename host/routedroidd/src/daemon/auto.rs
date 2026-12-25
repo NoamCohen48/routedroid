@@ -42,6 +42,7 @@ async fn connect(connections: &DeviceConnections, serial: &str) {
     let request = StartRequest {
         serial: Some(serial.to_string()),
         lan_if: None,
+        nat: false,
         phone_ip: None,
         tun: None,
         mtu: None,
@@ -52,7 +53,7 @@ async fn connect(connections: &DeviceConnections, serial: &str) {
     };
     match connections.start(request).await {
         Ok(accepted) => {
-            info!(%serial, lan_if = %accepted.lan_if, "plugged in: connecting it, as remembered");
+            info!(%serial, link = ?accepted.link, "plugged in: connecting it, as remembered");
         }
         Err(error) => warn!(%serial, %error, "plugged in, but could not connect it"),
     }

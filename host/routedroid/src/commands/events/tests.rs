@@ -27,6 +27,7 @@ fn connections_read_as_sentences() {
     assert_eq!(line(&ended).unwrap(), "R58: ended: stopped");
     let network = NetworkInfo {
         phone_ip: [10, 0, 0, 7].into(),
+        nat: false,
         host_ip: [10, 0, 0, 2].into(),
         lan_prefix: 24,
         dns: vec![],

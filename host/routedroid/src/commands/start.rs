@@ -8,7 +8,7 @@ mod follow;
 
 use anyhow::Result;
 use clap::Args;
-use routedroid_ipc::{Client, Request, Response, StartRequest, label};
+use routedroid_ipc::{Client, Request, Response, StartRequest, label, via};
 
 use super::answer;
 use super::options::Attach;
@@ -44,14 +44,15 @@ pub async fn run(client: Client, args: StartArgs, json: bool) -> Result<i32> {
     // Subscribe first so no state change between `started` and our first read is missed.
     client.call_ok(Request::Subscribe).await?;
     let response = client.call_ok(Request::Start(args.request())).await?;
-    let (serial, name, lan_if, phone_ip, tun) = answer!(&response,
-        Response::Started { serial, name, lan_if, phone_ip, tun } =>
-            (serial.clone(), name.clone(), lan_if.clone(), *phone_ip, tun.clone()));
+    let (serial, name, lan_if, nat, phone_ip, tun) = answer!(&response,
+        Response::Started { serial, name, lan_if, nat, phone_ip, tun } =>
+            (serial.clone(), name.clone(), lan_if.clone(), *nat, *phone_ip, tun.clone()));
     if json {
         print_json_line(&response)?;
     } else {
         let address = match phone_ip {
             Some(ip) => format!("as {ip}"),
+            None if nat => "taking a private address".into(),
             None => "leasing an address by DHCP".into(),
         };
         let phone = label(&serial, name.as_deref());
@@ -60,7 +61,9 @@ pub async fn run(client: Client, args: StartArgs, json: bool) -> Result<i32> {
             Some(_) => format!(" (TUN {tun})"),
             None => String::new(),
         };
-        println!("started {phone} on {lan_if}, {address}{tun}");
+        let through = via(lan_if.as_deref());
+        let on = if nat { "with" } else { "on" };
+        println!("started {phone} {on} {through}, {address}{tun}");
     }
     if args.attach.remembers() {
         let phone = remember(

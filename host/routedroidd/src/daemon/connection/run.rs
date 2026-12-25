@@ -3,10 +3,11 @@
 //! to stay), then the host network (so a failure leaves nothing on the
 //! phone), then the reverse mapping, then the secret, then the launch.
 
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use routedroid_helper_ipc::DeviceId;
+use routedroid_helper_ipc::{DeviceId, IfName, Uplink};
 use routedroid_ipc::{ConnectionState, DnsChoice, EndReason, Lease, NetworkInfo, Outcome};
 use tokio::sync::watch;
 use tracing::{info, warn};
@@ -18,7 +19,7 @@ use crate::daemon::connections::DeviceConnections;
 use crate::daemon::devices::AttachedDevices;
 use crate::daemon::spec::ConnectionSpec;
 use crate::fault::Result;
-use crate::host_network::{HostNetwork, Wanted, default_gateway};
+use crate::host_network::{HostNetwork, Wanted, default_gateway, host_resolvers};
 use crate::session::Counters;
 
 /// Everything one device connection needs for its whole life, in one place:
@@ -73,7 +74,7 @@ impl ConnectionRun {
         }
 
         let wanted = Wanted {
-            lan_if: spec.lan_if.clone(),
+            link: spec.link.clone(),
             phone_ip: spec.phone_ip,
             device: DeviceId::from_serial(&spec.serial),
             tun: spec.tun.clone(),
@@ -106,8 +107,9 @@ impl ConnectionRun {
         outcome
     }
 
-    /// Where the phone now is on the LAN, and the DNS it will be given:
-    /// with `auto`, the lease's servers, else the LAN's default gateway.
+    /// Where the phone now is on the network, and the DNS it will be given:
+    /// with `auto`, the lease's servers, else the LAN's default gateway, or
+    /// behind NAT the host's own servers.
     fn placed(&self, network: &HostNetwork) -> NetworkInfo {
         let leased_dns = network.lease.as_ref().map(|l| l.dns.clone());
         let dns = match &self.spec.dns {
@@ -116,22 +118,28 @@ impl ConnectionRun {
             DnsChoice::Auto if leased_dns.as_ref().is_some_and(|d| !d.is_empty()) => {
                 leased_dns.unwrap_or_default()
             }
-            DnsChoice::Auto => match default_gateway(&self.spec.lan_if) {
-                Some(gateway) => vec![gateway],
-                None => {
-                    warn!(lan_if = %self.spec.lan_if, "no default gateway on the LAN; the phone gets no DNS");
-                    Vec::new()
-                }
+            DnsChoice::Auto => match &self.spec.link {
+                Uplink::Lan { interface } => lan_dns(interface),
+                Uplink::Nat => host_resolvers(),
             },
         };
         NetworkInfo {
             phone_ip: network.phone_ip,
+            nat: matches!(self.spec.link, Uplink::Nat),
             host_ip: network.host_ip,
             lan_prefix: network.lan_prefix,
             dns,
             lease: network.lease.as_ref().map(lease),
         }
     }
+}
+
+fn lan_dns(lan_if: &IfName) -> Vec<Ipv4Addr> {
+    let gateway = default_gateway(lan_if);
+    if gateway.is_none() {
+        warn!(%lan_if, "no default gateway on the LAN; the phone gets no DNS");
+    }
+    gateway.into_iter().collect()
 }
 
 /// The lease as clients see it.

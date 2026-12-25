@@ -48,7 +48,11 @@ async fn a_remembered_phone_connects_when_plugged_in_and_again_after_a_stop() {
     lab.until(PHONE, is_active).await;
     let info = lab.connections.info();
     assert_eq!(info[0].name.as_deref(), Some("pixel"));
-    assert_eq!(info[0].lan_if, "lan0", "the one LAN the policy allows");
+    assert_eq!(
+        info[0].lan_if.as_deref(),
+        Some("lan0"),
+        "the one LAN the policy allows"
+    );
     drop(app);
 
     assert!(
@@ -91,6 +95,7 @@ async fn without_auto_a_remembered_phone_waits_to_be_asked() {
     let by_name = StartRequest {
         serial: Some("pixel".into()),
         lan_if: None,
+        nat: false,
         phone_ip: None,
         ..request(PHONE, [10, 0, 0, 7])
     };

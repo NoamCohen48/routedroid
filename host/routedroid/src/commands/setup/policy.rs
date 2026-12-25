@@ -12,6 +12,8 @@ use serde::Deserialize;
 
 use super::choose::Choice;
 
+mod nat;
+
 pub const PATH: &str = "/etc/routedroid/helper.toml";
 
 const HEADER: &str = "\
@@ -20,6 +22,8 @@ const HEADER: &str = "\
 # address leased from the LAN's DHCP server (inside `phone_addresses` too, if
 # any are listed). Owned by root, not writable by group or others, or the
 # helper refuses every session. `routedroid interfaces` shows what it allows.
+# `[nat]` lets a phone sit behind this computer instead, its traffic going out
+# of the interfaces listed there (\"*\": any).
 # Written by `sudo routedroid setup`; edit freely.
 ";
 
@@ -28,6 +32,7 @@ const HEADER: &str = "\
 pub struct PolicyFile {
     #[serde(default, rename = "interface")]
     interfaces: Vec<Entry>,
+    nat: Option<nat::Nat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -66,6 +71,11 @@ impl PolicyFile {
         }
     }
 
+    /// Allow NAT, if it is not; whether that changed anything.
+    pub fn allow_nat(&mut self) -> bool {
+        nat::allow(&mut self.nat)
+    }
+
     pub fn render(&self) -> String {
         let mut text = HEADER.to_string();
         for entry in &self.interfaces {
@@ -76,12 +86,16 @@ impl PolicyFile {
             }
             text += &format!("dhcp = {}\n", entry.dhcp);
         }
+        if let Some(nat) = &self.nat {
+            text += &nat.render();
+        }
         text
     }
 }
 
-/// Allow `choice` in the file at `path`; what was done, if anything.
-pub fn apply(path: &Path, choice: &Choice) -> Result<Option<String>> {
+/// Allow the LAN `choice`, if given, and `nat`, if asked for, in the file at
+/// `path`; what was done, if anything.
+pub fn apply(path: &Path, choice: Option<&Choice>, nat: bool) -> Result<Vec<String>> {
     let shown = path.display();
     let old = read(path)?;
     let mut file = match &old {
@@ -90,18 +104,26 @@ pub fn apply(path: &Path, choice: &Choice) -> Result<Option<String>> {
         })?,
         None => PolicyFile::default(),
     };
-    if !file.allow(choice) {
-        return Ok(None);
+    let mut allowed = Vec::new();
+    if let Some(choice) = choice.filter(|choice| file.allow(choice)) {
+        let (lan_if, addresses) = (&choice.lan_if, choice.addresses());
+        allowed.push(format!("let phones join through {lan_if} ({addresses})"));
+    }
+    if nat && file.allow_nat() {
+        allowed.push("let phones use NAT out of any interface".into());
+    }
+    if allowed.is_empty() {
+        return Ok(allowed);
     }
     write(path, &file.render(), old.as_deref())?;
     let backup = match old {
         Some(_) => format!(" (the old one is {shown}.bak)"),
         None => String::new(),
     };
-    let (lan_if, addresses) = (&choice.lan_if, choice.addresses());
-    Ok(Some(format!(
-        "let phones join through {lan_if} ({addresses}) in {shown}{backup}"
-    )))
+    let done = allowed.into_iter();
+    Ok(done
+        .map(|line| format!("{line} in {shown}{backup}"))
+        .collect())
 }
 
 /// A TOML basic string.

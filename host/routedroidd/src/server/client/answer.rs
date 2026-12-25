@@ -8,7 +8,7 @@ use routedroid_ipc::{API_VERSION, DeviceInfo, Event, Request, Response};
 use tokio::sync::watch;
 
 use super::super::view;
-use crate::daemon::{AttachedDevices, DeviceConnections, Snapshot, doctor};
+use crate::daemon::{AttachedDevices, DeviceConnections, Snapshot, doctor, wire};
 use crate::fault::{Fault, Kind};
 use crate::notify::Setting;
 
@@ -46,17 +46,21 @@ impl Answer for Handles {
                 Err(fault) => error(fault),
             },
             Request::Start(start) => match self.connections.start(start).await {
-                Ok(accepted) => Response::Started {
-                    name: self
-                        .connections
-                        .phones()
-                        .find(&accepted.serial)
-                        .and_then(|p| p.name),
-                    serial: accepted.serial,
-                    lan_if: accepted.lan_if,
-                    phone_ip: accepted.phone_ip,
-                    tun: accepted.tun.to_string(),
-                },
+                Ok(accepted) => {
+                    let (lan_if, nat) = wire(&accepted.link);
+                    Response::Started {
+                        name: self
+                            .connections
+                            .phones()
+                            .find(&accepted.serial)
+                            .and_then(|p| p.name),
+                        serial: accepted.serial,
+                        lan_if,
+                        nat,
+                        phone_ip: accepted.phone_ip,
+                        tun: accepted.tun.to_string(),
+                    }
+                }
                 Err(fault) => error(fault),
             },
             Request::Phones => Response::Phones {

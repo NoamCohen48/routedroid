@@ -8,6 +8,7 @@ fn link(name: &str, ineligible: Option<&str>) -> InterfaceInfo {
         up: true,
         addresses: vec![],
         default_route: false,
+        nat: false,
         phone_addresses: vec![],
         dhcp: false,
         ineligible: ineligible.map(Into::into),

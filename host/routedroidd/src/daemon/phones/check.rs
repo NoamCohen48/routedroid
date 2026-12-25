@@ -1,9 +1,10 @@
 //! What a remembered phone may hold.
 
-use routedroid_helper_ipc::{IfName, MTU_RANGE};
+use routedroid_helper_ipc::MTU_RANGE;
 use routedroid_ipc::Phone;
 
 use super::usage;
+use crate::daemon::spec::link_of;
 use crate::fault::Result;
 
 const MAX_NAME: usize = 32;
@@ -27,9 +28,7 @@ pub(super) fn check(phone: &Phone, list: &[Phone]) -> Result<()> {
             }
         }
     }
-    if let Some(lan_if) = &phone.lan_if {
-        IfName::new(lan_if).map_err(|e| usage(format!("lan_if: {e}")))?;
-    }
+    link_of(phone.lan_if.as_deref(), phone.nat)?;
     if let Some(mtu) = phone.mtu
         && !MTU_RANGE.contains(&mtu)
     {

@@ -28,7 +28,8 @@ fn info(serial: &str, state: ConnectionState) -> ConnectionInfo {
     ConnectionInfo {
         serial: serial.into(),
         name: None,
-        lan_if: "lan0".into(),
+        lan_if: Some("lan0".into()),
+        nat: false,
         tun: "phone0".into(),
         mtu: 1400,
         state,
@@ -85,7 +86,8 @@ fn daemon(name: &str, script: Script) -> PathBuf {
                     Response::Started {
                         serial,
                         name: None,
-                        lan_if: "lan0".into(),
+                        lan_if: Some("lan0".into()),
+                        nat: false,
                         phone_ip: None,
                         tun: "phone0".into(),
                     }

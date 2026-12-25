@@ -1,4 +1,5 @@
-//! `routedroid interfaces`: where a phone may join the LAN, and why not elsewhere.
+//! `routedroid interfaces`: where a phone may join the LAN, and why not elsewhere,
+//! and which interfaces NAT may go out of.
 
 use anyhow::Result;
 use routedroid_ipc::{Client, InterfaceInfo, Ipv4Net, Request, Response};
@@ -16,7 +17,7 @@ pub async fn run(client: &Client, json: bool) -> Result<i32> {
     } else if interfaces.is_empty() {
         println!("no network interfaces");
     } else {
-        let mut rows = vec![header(&["INTERFACE", "STATE", "IPV4", "PHONES"])];
+        let mut rows = vec![header(&["INTERFACE", "STATE", "IPV4", "NAT", "LAN_PHONES"])];
         rows.extend(interfaces.iter().map(row));
         print_table(&rows);
     }
@@ -39,6 +40,7 @@ fn row(interface: &InterfaceInfo) -> Vec<String> {
         interface.name.clone(),
         state.into(),
         nets(&interface.addresses),
+        if interface.nat { "yes" } else { "-" }.into(),
         verdict,
     ]
 }
