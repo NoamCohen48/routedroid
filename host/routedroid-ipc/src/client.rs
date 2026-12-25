@@ -51,6 +51,11 @@ impl Client {
         (self.calls, self.events)
     }
 
+    /// The half that makes calls, to clone for calls that run at once.
+    pub fn calls(&self) -> &Calls {
+        &self.calls
+    }
+
     pub async fn call(&self, request: Request) -> Result<Response> {
         self.calls.call(request).await
     }

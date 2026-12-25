@@ -20,5 +20,8 @@
 | 70 | internal error |
 | 130 | Ctrl-C twice: stopped waiting, and the daemon finishes the stop |
 
+For `connect` and `stop` with several phones, the code is that of the first that failed.
+`skill` exits 1 when it leaves alone a file that is not its own.
+
 For `start` without `--detach`, the code is how the connection ended. For example, a phone
 unplugged for longer than `--reconnect-wait` ends with 10, and says it was not back in time.

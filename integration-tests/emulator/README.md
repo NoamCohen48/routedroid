@@ -28,6 +28,7 @@ removed when every check passes and kept (its path printed) when one fails, or a
 | Rig | What it does |
 |---|---|
 | `userns.sh [SERIAL] [sigint\|app\|early]` | Runs a full `routedroid start` session, details below. `SQUAT=N` adds N silent local connections that take the app port first; the app must still get through. |
+| `connect.sh [SERIAL]` | `routedroid connect` and `disconnect` as a script runs them: connect returns with the phone on the LAN and is safe to repeat, and disconnect takes it off. |
 | `fake_host.py SERIAL all\|CASE...` | A misbehaving host in Python (stdlib only). It does the reverse/record/launch steps itself, then breaks the protocol on purpose and checks how the app reacts. `SLOW=1` adds the 30 s keepalive case. |
 | `hostile.sh SERIAL` | Builds and installs `android/testing/hostile`, lets it attack the exported surface, then checks the real host can still start a session. Each probe reports PASS, FAIL or INCONCLUSIVE, and anything but PASS fails the run. |
 

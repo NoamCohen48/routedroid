@@ -10,7 +10,9 @@ routedroid start                            # the one phone, on the one allowed 
 routedroid start SERIAL --lan-if eno1       # which phone and LAN, when there are several
 routedroid start SERIAL --phone-ip 192.168.1.201   # a chosen address instead of a lease
 routedroid status                           # connections, their address and lease, traffic
-routedroid stop                             # or: routedroid stop SERIAL
+routedroid connect SERIAL OTHER             # several phones; returns once they are on the LAN
+routedroid stop                             # or: routedroid disconnect SERIAL, or --all
+routedroid skill install                    # teach your coding agent these commands
 routedroid events                           # follow what happens, one line each
 routedroid doctor                           # check everything; --repair cleans up after a crash
 routedroid notifications off                # no desktop notifications; `on` brings them back
@@ -86,22 +88,34 @@ It waits 2 minutes by default. `--reconnect-wait 10m` waits longer, and `0` ends
 connection at once. If the phone isn't back in time, the connection ends and says why. The
 app closing the connection, with the phone still attached, ends it.
 
+## connect
+
+```text
+routedroid connect [OPTIONS] [PHONES]...
+```
+
+Connects phones and returns once they are on the LAN, leaving them connected. It takes the
+options of `start`, several phones, or `--all` for every usable one. `--phone-ip`, `--name`
+and `--tun` need a single phone. A phone already connected counts as success. `--timeout`
+bounds the wait (150 s by default). See [Scripts and coding agents](agents.md).
+
 ## stop
 
 ```text
-routedroid stop [PHONE]
+routedroid stop [PHONES]...
+routedroid disconnect [PHONES]...
 ```
 
-Disconnects a phone and waits until it is gone. With one connection, you can leave the phone
-out. A phone stopped this way stays disconnected, even if it is remembered, until it is
-plugged in again.
+Disconnects phones and waits until they are gone; `--all` disconnects every one. With one
+connection, you can leave the phone out. A phone stopped this way stays disconnected, even
+if it is remembered, until it is plugged in again.
 
 A connection also ends with Stop on the phone (in the app or its notification), or when the
 daemon stops.
 
 ## status, devices, interfaces
 
-- `status` lists live connections: the phone, its state, LAN, address and lease, and
+- `status [PHONE]` lists live connections: the phone, its state, LAN, address and lease, and
   traffic.
 - `devices` lists the phones adb sees, their remembered names, and whether Routedroid can
   use each.

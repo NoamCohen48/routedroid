@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use clap::Args;
-use routedroid_ipc::{DnsChoice, Phone};
+use routedroid_ipc::{DnsChoice, Phone, StartRequest};
 
 #[derive(Debug, Args)]
 pub struct Options {
@@ -54,6 +54,51 @@ impl Options {
         phone.dns = self.dns().or(phone.dns);
         phone.reconnect_secs = self.reconnect_secs().or(phone.reconnect_secs);
         phone
+    }
+}
+
+/// What `start` and `connect` share: everything about a new connection but
+/// which phone, and what to do once it is accepted.
+#[derive(Debug, Args)]
+pub struct Attach {
+    #[command(flatten)]
+    pub options: Options,
+    /// TUN interface name (phoneN); the daemon picks a free one by default.
+    #[arg(long)]
+    pub tun: Option<String>,
+    /// How long the app has to connect after launch, e.g. `90s` or `2m`.
+    #[arg(long, value_parser = routedroid_ipc::duration)]
+    pub connect_timeout: Option<Duration>,
+    /// Start over a network ADB serial (host:port or mDNS). Untested: once
+    /// the phone's traffic goes through the PC, ADB over the network may cut out.
+    #[arg(long)]
+    pub allow_network_adb: bool,
+    /// Remember this phone and these options, and connect it whenever it is
+    /// plugged in (`routedroid forget` undoes it).
+    #[arg(long)]
+    pub remember: bool,
+    /// Call the phone NAME from now on (remembers it, as --remember does).
+    #[arg(long, value_name = "NAME")]
+    pub name: Option<String>,
+}
+
+impl Attach {
+    pub fn request(&self, serial: Option<String>) -> StartRequest {
+        StartRequest {
+            serial,
+            lan_if: self.options.lan_if.clone(),
+            phone_ip: self.options.phone_ip,
+            tun: self.tun.clone(),
+            mtu: self.options.mtu,
+            dns: self.options.dns(),
+            connect_timeout_secs: self.connect_timeout.map(whole_secs),
+            reconnect_secs: self.options.reconnect_secs(),
+            allow_network_adb: self.allow_network_adb,
+        }
+    }
+
+    pub fn remembers(&self) -> bool {
+        self.remember || self.name.is_some()
     }
 }
 

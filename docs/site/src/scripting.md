@@ -1,5 +1,8 @@
 # Scripting: JSON and the control API
 
+For connecting and disconnecting phones from a script or agent, start with
+[`connect`](agents.md).
+
 ## --json
 
 Every command takes `--json` and prints one JSON document per answer instead of text:
@@ -19,25 +22,22 @@ routedroid --json devices | jq -r '.[] | select(.state == "device") | .serial'
 Check the output of `--json` on your version before relying on a field. The API is versioned
 (below), and `routedroid version` prints both versions.
 
+`stop` prints an array, one object per phone. When a command fails, `--json` also makes the
+error a JSON line on stderr.
+
 Scripts can also branch on the [exit code](exit-codes.md), which says why a command failed.
 
 ## Starting from a script
 
 ```sh
-routedroid start pixel --detach || exit
-# Wait until the phone is active, or give up when its connection ends.
-routedroid --json events | jq -r --unbuffered '
-    select(.event == "connection") | .state.state' | while read -r state; do
-    case $state in
-        active) echo "on the LAN"; break ;;
-        ended) echo "it ended"; exit 1 ;;
-    esac
-done
+routedroid connect pixel || exit    # returns once the phone is on the LAN
+ip=$(routedroid --json status pixel | jq -r '.[0].network.phone_ip')
+routedroid disconnect pixel
 ```
 
-`start --detach` returns once the daemon has checked and accepted the request. A refused
-start, such as one the policy forbids, fails right there with exit code 2, and nothing is
-started.
+`start --detach` is the other way: it returns as soon as the daemon has checked and accepted
+the request, and `events` says what happens next. A refused start, such as one the policy
+forbids, fails right there with exit code 2, and nothing is started.
 
 ## The control API
 

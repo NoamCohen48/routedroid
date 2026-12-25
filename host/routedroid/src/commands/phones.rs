@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use clap::Args;
-use routedroid_ipc::{Client, Phone, Request, Response};
+use routedroid_ipc::{Calls, Client, Phone, Request, Response};
 
 use super::answer;
 use super::options::Options;
@@ -65,7 +65,7 @@ fn row(phone: &Phone) -> Vec<String> {
 
 pub async fn run_remember(client: &Client, args: RememberArgs, json: bool) -> Result<i32> {
     let auto = Some(!args.no_auto);
-    let phone = remember(client, &args.phone, args.name, auto, &args.options).await?;
+    let phone = remember(client.calls(), &args.phone, args.name, auto, &args.options).await?;
     if json {
         print_json(&phone)?;
     } else {
@@ -82,7 +82,7 @@ pub async fn run_remember(client: &Client, args: RememberArgs, json: bool) -> Re
 /// Remember `key` (a serial or a remembered name) with `options` over what
 /// is remembered already; `name` and `auto` change only when given.
 pub async fn remember(
-    client: &Client,
+    client: &Calls,
     key: &str,
     name: Option<String>,
     auto: Option<bool>,
