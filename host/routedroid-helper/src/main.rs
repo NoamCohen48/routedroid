@@ -1,7 +1,7 @@
-//! Routedroid privileged helper (architecture §5.3): owns the phone's TUN,
+//! Routedroid privileged helper: owns the phone's TUN,
 //! its /32 route, proxy ARP and the per-connection firewall, within the
-//! bounds of the operator's policy file. Every mutation is journaled before
-//! it is made and undone when the controller stops, disconnects or dies.
+//! bounds of the operator's policy file. Everything a session makes carries
+//! its tag, and is undone when the controller stops, disconnects or dies.
 //! `cleanup` runs after every instance (systemd `ExecStopPost`).
 
 use std::path::PathBuf;
@@ -16,21 +16,19 @@ use crate::fault::CrashHook;
 use crate::kernel::System;
 
 mod admit;
-mod claims;
 mod connection;
 mod doctor;
 mod env;
 mod fault;
-mod journal;
+mod forwarding;
 mod kernel;
-mod op;
+mod leftover;
 mod plan;
 mod policy;
-mod recovery;
+mod records;
 mod serve;
 mod session;
 mod session_id;
-mod storage;
 mod survey;
 #[cfg(test)]
 mod test_util;
@@ -38,7 +36,7 @@ mod test_util;
 #[derive(Parser, Debug)]
 #[command(version, about)]
 struct Cli {
-    /// Journals (`journal/`) and shared sysctl claims (`sysctl/`).
+    /// One record per session: what its undo needs to know.
     #[arg(long, default_value = DEFAULT_STATE_DIR, global = true)]
     state_dir: PathBuf,
     /// Which interfaces and phone addresses the operator allows.
@@ -69,9 +67,9 @@ enum Cmd {
         #[arg(long)]
         allow_group: Option<String>,
     },
-    /// Exit 1 while any orphaned or unreadable journal exists.
+    /// Exit 1 while anything is left of a dead session.
     Check,
-    /// Undo every orphaned session; exit 1 if anything remains.
+    /// Undo every dead session; exit 1 if anything remains.
     Cleanup,
     /// What Routedroid left behind and what gets in its way, with the
     /// changes `--repair` makes; exit 1 if anything is (still) wrong.
@@ -107,12 +105,12 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let hook = cli.hook();
     let env = || -> Result<Env<System>> {
-        Ok(Env::new(
-            System::new()?,
-            &cli.state_dir,
-            cli.policy.clone(),
+        Ok(Env {
+            kernel: System::new()?,
+            state_dir: cli.state_dir.clone(),
+            policy: cli.policy.clone(),
             hook,
-        ))
+        })
     };
     match &cli.cmd {
         Cmd::Serve {
@@ -134,8 +132,8 @@ fn main() -> Result<()> {
             };
             tokio::runtime::Runtime::new()?.block_on(serve::serve(env()?, options, activation))
         }
-        Cmd::Check => recovery::check(&cli.state_dir.join("journal")),
-        Cmd::Cleanup => recovery::cleanup(&env()?),
+        Cmd::Check => doctor::check(&env()?),
+        Cmd::Cleanup => doctor::cleanup(&env()?),
         Cmd::Doctor { repair } => doctor::run(&env()?, *repair),
     }
 }

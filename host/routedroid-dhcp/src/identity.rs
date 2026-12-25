@@ -1,4 +1,4 @@
-//! The option 61 client identifier (architecture §6.1):
+//! The option 61 client identifier:
 //!
 //! ```text
 //! routedroid:<device>:<interface>

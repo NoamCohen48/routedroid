@@ -27,9 +27,13 @@ pub enum Request {
         phone_ip: Option<Ipv4Addr>,
         device: DeviceId,
         tun: IfName,
+        /// Refuse if `tun` is taken; otherwise take the next free `phoneN`
+        /// instead. `Started` says which it became.
+        exact_tun: bool,
         mtu: u32,
     },
-    /// Undo everything and reply `Stopped`; the connection then ends.
+    /// Undo everything and reply `Stopped`; the connection then ends. Also
+    /// while the session is still starting.
     Stop,
     Ping,
     /// List the host's links and where phones may join; answered with
@@ -110,7 +114,7 @@ pub enum ErrorCode {
     /// No usable lease: no server answered, or every address offered was
     /// in use.
     NoLease,
-    /// Some undo step failed; the journal is left for cleanup.
+    /// Some undo step failed; what is left is for the next cleanup.
     StopFailed,
     /// The session ended on the helper's side (the phone's address was lost,
     /// the TUN failed) and has been undone. Unsolicited.

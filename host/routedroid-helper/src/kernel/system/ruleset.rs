@@ -1,4 +1,4 @@
-//! The session firewall as one `nft -f` transaction (design §11). `create
+//! The session firewall as one `nft -f` transaction. `create
 //! table` fails if the table exists, so a leftover is never merged into;
 //! the comment carries the owner tag. Deny-first: only phone<->LAN
 //! forwarding and phone<->host traffic for exactly one address pass. DHCP
@@ -13,8 +13,7 @@
 
 use routedroid_helper_ipc::TUN_PREFIX;
 
-use crate::kernel::Firewall;
-use crate::op::nft_table_name;
+use crate::kernel::{Firewall, table_name};
 
 pub fn render(fw: &Firewall) -> String {
     let Firewall {
@@ -24,7 +23,7 @@ pub fn render(fw: &Firewall) -> String {
         host_ip,
         tag,
     } = fw;
-    let table = nft_table_name(tun);
+    let table = table_name(tun);
     format!(
         r#"create table inet {table} {{ comment "{tag}"; }}
 table inet {table} {{
@@ -65,7 +64,7 @@ table inet {table} {{
 }
 
 pub fn render_guard(fw: &Firewall, on: bool) -> String {
-    let table = nft_table_name(&fw.tun);
+    let table = table_name(&fw.tun);
     let lan_if = &fw.lan_if;
     let mut script = format!("flush chain inet {table} guard\n");
     if on {

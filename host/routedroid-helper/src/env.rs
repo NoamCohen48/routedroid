@@ -1,30 +1,16 @@
-//! What every session and every recovery run shares: the kernel, where state
-//! lives, the operator's policy file, and the crash hook.
+//! What every session and every sweep share: the kernel, where sessions are
+//! recorded, the operator's policy file, and the crash hook.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use crate::claims::Claims;
 use crate::fault::CrashHook;
 
-pub const DEFAULT_STATE_DIR: &str = "/var/lib/routedroid";
+/// On a tmpfs, so records go when the kernel state they describe goes.
+pub const DEFAULT_STATE_DIR: &str = "/run/routedroid/sessions";
 
 pub struct Env<K> {
     pub kernel: K,
-    pub journal_dir: PathBuf,
-    pub claims: Claims,
+    pub state_dir: PathBuf,
     pub policy: PathBuf,
     pub hook: CrashHook,
-}
-
-impl<K> Env<K> {
-    /// Journals in `<state>/journal`, sysctl claims in `<state>/sysctl`.
-    pub fn new(kernel: K, state_dir: &Path, policy: PathBuf, hook: CrashHook) -> Self {
-        Self {
-            kernel,
-            journal_dir: state_dir.join("journal"),
-            claims: Claims::new(state_dir.join("sysctl")),
-            policy,
-            hook,
-        }
-    }
 }

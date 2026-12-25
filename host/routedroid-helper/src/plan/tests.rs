@@ -16,6 +16,7 @@ fn request(phone_ip: &str) -> Request {
         lan_if: IfName::new("lan0").unwrap(),
         phone_ip: ip(phone_ip),
         tun: IfName::new("phone0").unwrap(),
+        exact_tun: true,
         mtu: 1400,
         lease: None,
         router: None,
@@ -82,26 +83,6 @@ fn refusal(phone_ip: &str, facts: &Facts) -> String {
 fn a_free_address_in_policy_is_planned() {
     let plan = build("10.0.0.5", &facts()).unwrap();
     assert_eq!((plan.host_ip(), plan.lan_prefix()), (ip("10.0.0.2"), 24));
-    assert_eq!(
-        plan.reservation(),
-        Reservation {
-            tun: IfName::new("phone0").unwrap(),
-            phone_ip: ip("10.0.0.5")
-        }
-    );
-    let labels: Vec<_> = plan.ops().iter().map(Op::label).collect();
-    assert_eq!(
-        labels,
-        [
-            "tun:phone0",
-            "nft:inet:routedroid_phone0",
-            "sysctl:net.ipv4.conf.phone0.forwarding",
-            "sysctl:net.ipv4.conf.lan0.forwarding",
-            "proxy:10.0.0.5@lan0",
-            "egress:10.0.0.5@lan0",
-            "route:10.0.0.5/32@phone0",
-        ]
-    );
     assert_eq!(plan.firewall().tag, "routedroid:0000000000000007");
 }
 
@@ -229,17 +210,14 @@ fn point_to_point_subnets_have_no_broadcast() {
 }
 
 #[test]
-fn a_lease_must_match_be_allowed_and_comes_first() {
+fn a_lease_must_match_and_be_allowed() {
     let policy: Policy = format!("{POLICY}dhcp = true\n").parse().unwrap();
     let leased = |phone_ip: &str, held: &str| {
         let mut r = request(phone_ip);
         r.lease = Some(crate::test_util::held(held));
         Plan::build(SessionId::from_raw(7), r, &policy, &facts())
     };
-    let plan = leased("10.0.0.144", "10.0.0.144").unwrap();
-    let ops = plan.ops();
-    assert_eq!(ops[0].label(), "lease:10.0.0.144@lan0");
-    assert_eq!(ops.len(), 8);
+    leased("10.0.0.144", "10.0.0.144").unwrap();
     let mismatch = leased("10.0.0.144", "10.0.0.145").unwrap_err();
     assert!(
         mismatch.to_string().contains("the lease is for 10.0.0.145"),

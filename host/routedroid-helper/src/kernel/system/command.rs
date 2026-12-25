@@ -88,17 +88,13 @@ fn wait(child: &mut Child, timeout: Duration) -> Result<std::process::ExitStatus
 mod tests {
     use super::*;
 
-    /// Also holds the fork gate (see `test_util`) for the calling test.
-    fn sh() -> (crate::test_util::Spawning, PathBuf) {
-        (
-            crate::test_util::spawning(),
-            locate(&["/bin/sh", "/usr/bin/sh"]).unwrap(),
-        )
+    fn sh() -> PathBuf {
+        locate(&["/bin/sh", "/usr/bin/sh"]).unwrap()
     }
 
     #[test]
     fn output_input_and_environment() {
-        let (_gate, sh) = sh();
+        let sh = sh();
         let out = run(
             &sh,
             &["-c", "read x; echo \"$x:${HOME-unset}\""],
@@ -110,7 +106,7 @@ mod tests {
 
     #[test]
     fn failure_carries_stderr() {
-        let (_gate, sh) = sh();
+        let sh = sh();
         let err = run(
             &sh,
             &["-c", "echo boom >&2; exit 3"],
@@ -124,7 +120,7 @@ mod tests {
     #[test]
     fn a_hung_child_is_killed() {
         let started = Instant::now();
-        let (_gate, sh) = sh();
+        let sh = sh();
         assert!(run(&sh, &["-c", "sleep 10"], None, Duration::from_millis(100)).is_err());
         assert!(started.elapsed() < Duration::from_secs(5));
     }

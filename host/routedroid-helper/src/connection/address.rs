@@ -14,7 +14,9 @@ use routedroid_dhcp::{ArpMode, Bound, Client, PROBE};
 use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName};
 use tokio::task::spawn_blocking;
 
+use super::controller::Controller;
 use super::lease::{give_back, lease};
+use super::relay::Ended;
 use crate::env::Env;
 use crate::kernel::System;
 use crate::plan::{Facts, Plan, Request, exclusions};
@@ -28,14 +30,20 @@ pub struct Start {
     pub phone_ip: Option<Ipv4Addr>,
     pub device: DeviceId,
     pub tun: IfName,
+    pub exact_tun: bool,
     pub mtu: u32,
 }
 
-/// Why a `Start` ends before the session: the reply's code, and the reason.
-pub struct Refusal(pub ErrorCode, pub anyhow::Error);
+/// Why a `Start` ends before the session.
+pub enum Unsettled {
+    /// The reply's code, and the reason.
+    Refused(ErrorCode, anyhow::Error),
+    /// The controller no longer wants it.
+    Gone(Ended),
+}
 
-fn refused(reason: anyhow::Error) -> Refusal {
-    Refusal(ErrorCode::Refused, reason)
+fn refused(reason: anyhow::Error) -> Unsettled {
+    Unsettled::Refused(ErrorCode::Refused, reason)
 }
 
 /// The plan, and the client that holds its address (and lease, if any).
@@ -45,12 +53,17 @@ pub struct Settled {
     pub bound: Option<Bound>,
 }
 
-pub async fn settle(env: &Arc<Env<System>>, start: Start) -> Result<Settled, Refusal> {
+pub async fn settle(
+    env: &Arc<Env<System>>,
+    start: Start,
+    controller: &mut Controller<'_>,
+) -> Result<Settled, Unsettled> {
     let Start {
         lan_if,
         phone_ip,
         device,
         tun,
+        exact_tun,
         mtu,
     } = start;
     let (policy, facts) = read(env, &lan_if, &tun).await.map_err(refused)?;
@@ -62,13 +75,17 @@ pub async fn settle(env: &Arc<Env<System>>, start: Start) -> Result<Settled, Ref
     if facts.lan.is_none() {
         return Err(refused(anyhow!("{lan_if} does not exist")));
     }
+    // Before a lease is asked for: `Plan::build` would only refuse it after.
+    if exact_tun && facts.tun_exists {
+        return Err(refused(anyhow!("{tun} already exists")));
+    }
     let mut client = Client::open(lan_if.as_str(), device.bytes(), ArpMode::Kernel)
-        .map_err(|e| Refusal(ErrorCode::StartFailed, e))?;
+        .map_err(|e| Unsettled::Refused(ErrorCode::StartFailed, e))?;
     let (bound, facts) = match phone_ip {
         Some(_) => (None, facts),
         None => {
             client.exclude(exclusions(&facts));
-            let bound = lease(&mut client, &lan_if).await?;
+            let bound = lease(&mut client, &lan_if, controller).await?;
             // Read again: the kernel may have changed during the lease.
             match read(env, &lan_if, &tun).await {
                 Ok((_, facts)) => (Some(bound), facts),
@@ -84,6 +101,7 @@ pub async fn settle(env: &Arc<Env<System>>, start: Start) -> Result<Settled, Ref
         lan_if,
         phone_ip: phone_ip.expect("requested or leased"),
         tun,
+        exact_tun,
         mtu,
         lease: bound.as_ref().map(|b| b.lease.held()),
         router: bound.as_ref().and_then(|b| b.lease.router),
@@ -97,7 +115,10 @@ pub async fn settle(env: &Arc<Env<System>>, start: Start) -> Result<Settled, Ref
         }
     };
     if bound.is_none() {
-        probe(&mut client, &plan).await?;
+        controller
+            .unless_gone(probe(&mut client, &plan))
+            .await
+            .map_err(Unsettled::Gone)??;
     }
     Ok(Settled {
         plan,
@@ -118,7 +139,7 @@ async fn read(env: &Arc<Env<System>>, lan_if: &IfName, tun: &IfName) -> Result<(
 }
 
 /// A requested address must not answer ARP: someone else has it.
-async fn probe(client: &mut Client, plan: &Plan) -> Result<(), Refusal> {
+async fn probe(client: &mut Client, plan: &Plan) -> Result<(), Unsettled> {
     let request = plan.request();
     let ip = request.phone_ip;
     match client.link().probe(ip, PROBE).await {
@@ -128,6 +149,9 @@ async fn probe(client: &mut Client, plan: &Plan) -> Result<(), Refusal> {
             request.lan_if,
             routedroid_dhcp::packet::fmt_mac(&mac)
         ))),
-        Err(e) => Err(Refusal(ErrorCode::StartFailed, e.context("ARP probe"))),
+        Err(e) => Err(Unsettled::Refused(
+            ErrorCode::StartFailed,
+            e.context("ARP probe"),
+        )),
     }
 }

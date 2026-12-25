@@ -9,7 +9,7 @@
 # Checks: the PC answers ARP for the phone and for nobody else, also with two
 # interfaces on one LAN; the LAN cannot use the PC as a router while a phone
 # is connected; forwarding someone else turned on (Docker) is neither blocked
-# nor switched off again, not even by the cleanup after a crash and a reboot;
+# nor switched off again, not even by the cleanup after a crash;
 # a session survives losing its LAN address or its cable for a moment, and
 # ends with a reason when the address changed or the interface went down.
 set -u -o pipefail
@@ -131,14 +131,12 @@ check "an unused address is not"       unanswered $NOBODY
 stop
 in_ns ip link set wlan0 down
 
-echo "== a crash, then a boot that forwards by configuration"
+echo "== a crash, then forwarding turned on before the cleanup"
 connect crashed
 kill -KILL $HPID; wait $HPID 2>/dev/null; wait $CPID 2>/dev/null
-# Another boot, as far as the helper can tell.
-sed -i 's/"boot":"[^"]*"/"boot":"an-earlier-boot"/' state/sysctl/*.json
 in_ns sysctl -qw net.ipv4.ip_forward=1
 check "cleanup succeeds"               "${HELPER[@]}" cleanup
 check "and leaves forwarding on"       forwarding 1
-check "no claims left"                 eval '! compgen -G "state/sysctl/*.json" >/dev/null'
+check "no records left"                eval '! compgen -G "state/*.json" >/dev/null'
 
 echo; rig_end

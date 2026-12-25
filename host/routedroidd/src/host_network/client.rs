@@ -1,17 +1,16 @@
 use std::net::Ipv4Addr;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::Context;
-use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName, Lease, Reply, Request, SeqPacket};
+use routedroid_helper_ipc::{IfName, Lease, Reply, Request, SeqPacket};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use super::helper::{self, request};
+use super::helper::request;
 use super::relay::Downlink;
-use crate::fault::{Fault, FaultExt, Kind, Result};
 
-const STOP_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+pub(super) const STOP_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The host side of the data path, held for the session by the privileged
 /// helper process: the TUN device, the phone's /32 route, proxy ARP, the
@@ -26,7 +25,7 @@ pub struct HostNetwork {
     /// downlink, or nowhere between sessions.
     pub(super) downlink: Arc<Mutex<Downlink>>,
     /// The helper ended the session itself: there is nothing left to stop.
-    ended: bool,
+    pub(super) ended: bool,
     pub tun: IfName,
     /// The requested address, or the leased one.
     pub phone_ip: Ipv4Addr,
@@ -37,62 +36,6 @@ pub struct HostNetwork {
 }
 
 impl HostNetwork {
-    /// Connect, agree on the IPC version and issue `Start`; the helper
-    /// picks host address and prefix, and leases `phone_ip` if it is `None`.
-    pub async fn start(
-        socket: &Path,
-        lan_if: &IfName,
-        phone_ip: Option<Ipv4Addr>,
-        device: DeviceId,
-        tun: &IfName,
-        mtu: u32,
-    ) -> Result<Self> {
-        let start = Request::Start {
-            lan_if: lan_if.clone(),
-            phone_ip,
-            device,
-            tun: tun.clone(),
-            mtu,
-        };
-        let conn = helper::connect(socket).await?;
-        match request(&conn, &start).await.fault(Kind::Helper)? {
-            Reply::Started {
-                session,
-                tun,
-                phone_ip,
-                host_ip,
-                lan_prefix,
-                lease,
-            } => {
-                info!(%session, %tun, %phone_ip, %host_ip, lan_prefix, leased = lease.is_some(), "helper session started");
-                Ok(Self {
-                    conn: Arc::new(conn),
-                    control_rx: None,
-                    downlink: Arc::default(),
-                    ended: false,
-                    tun,
-                    phone_ip,
-                    host_ip,
-                    lan_prefix,
-                    lease,
-                    session,
-                })
-            }
-            Reply::Error {
-                code: ErrorCode::Refused,
-                message,
-            } => Err(Fault::msg(
-                Kind::Helper,
-                format!("the helper refused: {message}"),
-            )),
-            Reply::Error { message, .. } => Err(Fault::msg(
-                Kind::Helper,
-                format!("the helper could not start the session: {message}"),
-            )),
-            other => Err(helper::unexpected(&other)),
-        }
-    }
-
     /// The helper said it ended the session (and undid it), so `stop` has
     /// nothing to ask for.
     pub fn ended_by_helper(&mut self) {

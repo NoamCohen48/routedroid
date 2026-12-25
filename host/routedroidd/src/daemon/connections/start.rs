@@ -13,7 +13,7 @@ impl DeviceConnections {
     /// first (see `resolve`). Refuses a bad request, an unattached phone,
     /// one the helper's policy would refuse, or a serial, address or TUN
     /// another connection already uses, and picks a free `phoneN` if none
-    /// was asked for. The checks against the table and the insert happen
+    /// was asked for (the helper takes the next if another user has that one). The checks against the table and the insert happen
     /// under one lock, so two starts cannot race.
     pub async fn start(&self, request: StartRequest) -> Result<Accepted> {
         let interfaces = self.interfaces().await.ok();
@@ -45,7 +45,7 @@ impl DeviceConnections {
             let serial = &other.spec().serial;
             return Err(usage(format!("{ip} is already used by {serial}")));
         }
-        let taken = |name: &IfName| live.values().any(|c| &c.spec().tun == name);
+        let taken = |name: &IfName| live.values().any(|c| &c.tun() == name);
         let tun = match &start.tun {
             Some(name) if taken(name) => {
                 return Err(usage(format!(

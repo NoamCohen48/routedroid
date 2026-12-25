@@ -11,8 +11,12 @@ fn start(lab: &Lab) -> Session<Fake> {
     Session::start(Arc::clone(&lab.env), plan).unwrap()
 }
 
+fn look(lab: &Lab, session: &Session<Fake>, guard: &mut Option<bool>) -> Health {
+    repair(&lab.kernel, session.plan(), session.lan_forwarding(), guard).unwrap()
+}
+
 fn check(lab: &Lab, session: &Session<Fake>) -> Health {
-    repair(&lab.env, session.plan(), &mut None).unwrap()
+    look(lab, session, &mut None)
 }
 
 #[test]
@@ -82,7 +86,7 @@ fn the_guard_follows_who_turned_forwarding_on() {
     assert!(guarded(), "from the start");
     lab.kernel.lock().forward_everywhere();
     let mut guard = Some(true);
-    repair(&lab.env, session.plan(), &mut guard).unwrap();
+    look(&lab, &session, &mut guard);
     assert!(!guarded() && guard == Some(false));
 }
 

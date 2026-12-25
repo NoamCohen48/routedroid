@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Kill matrix: the journaled privileged helper survives SIGKILL at every
-# write-ahead boundary and always returns the kernel to baseline.
+# Kill matrix: SIGKILL the privileged helper after every step of a session's
+# start and end; the cleanup always returns the kernel to baseline.
 #
 #   ./kill-matrix.sh userns              # no root: lab netns, helper run directly,
 #                                        #   cleanup invoked the way ExecStopPost would
@@ -50,13 +50,13 @@ else
     systemctl is-active --quiet "$UNIT.socket" || { echo "$UNIT.socket not active; run host/install.sh"; exit 2; }
     HELPER=("$BIN" --crash-file "$CRASH")
     NS=()
-    start_helper() { systemctl reset-failed "$UNIT.service" "$UNIT.socket" 2>/dev/null || true; :; }   # socket activation starts it on connect
+    start_helper() { systemctl reset-failed "$UNIT@*.service" "$UNIT.socket" 2>/dev/null || true; :; }   # socket activation starts it on connect
     # "deactivating" still counts as running: ExecStopPost=cleanup is in flight.
-    unit_settled() { case $(systemctl show -p ActiveState --value "$UNIT.service") in inactive|failed) return 0;; *) return 1;; esac; }
+    unit_settled() { [[ -z $(systemctl list-units "$UNIT@*.service" --state=active,activating,deactivating --no-legend --plain) ]]; }
     wait_helper_exit() { for _ in $(seq 1 100); do unit_settled && break; sleep 0.1; done; unit_settled; }
     run_cleanup() { :; }     # ExecStopPost already ran; journalctl shows it
     run_check() { "${HELPER[@]}" check >/dev/null 2>&1; }
-    kill_helper() { systemctl kill -s KILL "$UNIT.service" 2>/dev/null || true; }
+    kill_helper() { systemctl kill -s KILL "$UNIT@*.service" 2>/dev/null || true; }
     # Live counters (Docker/firewalld chains) change on their own; compare structure only.
     snapshot() { ip -4 route show table all > "$1/route"; ip -4 rule > "$1/rule"; nft list ruleset 2>/dev/null | sed -E 's/counter packets [0-9]+ bytes [0-9]+/counter/g' > "$1/nft" || true
                  for k in "net.ipv4.conf.$LAN_IF.forwarding" "net.ipv4.conf.$LAN_IF.proxy_arp"; do printf '%s=%s\n' "$k" "$(sysctl -n "$k")"; done > "$1/sysctl"
@@ -88,7 +88,7 @@ check "session started"                 grep -q "^STARTED" "$S/client-happy.log"
 check "2000/2000 echo replies via relay" grep -q "replies=2000" "$S/client-happy.log"
 check "clean stop acknowledged"         grep -q "^STOPPED" "$S/client-happy.log"
 check "helper exited"                   wait_helper_exit
-check "journal resolved (check passes)" run_check
+check "nothing left (check passes)"     run_check
 check "baseline restored"               baseline_ok happy
 check "tun gone"                        tun_absent
 
@@ -98,7 +98,7 @@ for stage in after_start during_traffic before_stop; do
     rm -f "$CRASH"; start_helper "c-$stage"
     client "c-$stage" --bench 400 --hold 1 --crash-at "$stage" || true
     check "helper noticed disconnect and exited" wait_helper_exit
-    check "check passes (journal resolved)"      run_check
+    check "check passes (nothing left)"          run_check
     check "baseline restored"                    baseline_ok "c-$stage"
     check "tun gone"                             tun_absent
 done
@@ -109,12 +109,9 @@ check "helper exited"     wait_helper_exit
 check "check passes"      run_check
 check "baseline restored" baseline_ok c-nostop
 
-# --------------------------------------------- helper dies at every boundary
-OPS=("tun:$TUN" "nft:inet:routedroid_$TUN" "sysctl:net.ipv4.conf.$TUN.forwarding" "sysctl:net.ipv4.conf.$LAN_IF.forwarding" "proxy:$PHONE_IP@$LAN_IF" "egress:$PHONE_IP@$LAN_IF" "route:$PHONE_IP/32@$TUN")
-STAGES=()
-for op in "${OPS[@]}"; do STAGES+=("pending:$op" "applied:$op" "done:$op"); done
-STAGES+=("active")
-for op in "${OPS[@]}"; do STAGES+=("undo_pending:$op" "undo_applied:$op" "undone:$op"); done
+# --------------------------------------------- helper dies after every step
+STAGES=(recorded applied:{tun,firewall,forwarding,proxy,egress,route} active
+    undone:{tun,egress,proxy,forwarding,firewall,lease,record})
 for stage in "${STAGES[@]}"; do
     log "helper SIGKILL at $stage"
     echo "$stage" > "$CRASH"; [[ $MODE == systemd ]] && chmod 600 "$CRASH"
@@ -127,24 +124,23 @@ for stage in "${STAGES[@]}"; do
         # ExecStopPost stand-in: cleanup must succeed, then check must pass.
         check "cleanup exit 0"                    run_cleanup "$tag"
     fi
-    check "check passes (journal resolved)"       run_check
+    check "check passes (nothing left)"           run_check
     check "baseline restored"                     baseline_ok "$tag"
     check "tun gone"                              tun_absent
-    if [[ $stage == active || $stage == undo* || $stage == done:route* ]]; then
-        check "client saw the helper vanish"     grep -q 'helper closed' "$S/client-$tag.log"
-    fi
+    check "client saw the helper vanish"          grep -q 'helper closed' "$S/client-$tag.log"
 done
 
-# ------------------------------------ an unresolved journal until serve starts
-log "check fails while a journal is unresolved; the next serve cleans it up"
-echo "applied:route:$PHONE_IP/32@$TUN" > "$CRASH"; [[ $MODE == systemd ]] && chmod 600 "$CRASH"
-start_helper blocked; client blocked --hold 1 || true; wait_helper_exit || true; rm -f "$CRASH"
+# ------------------------------------- a dead session until the next starts
 if [[ $MODE == userns ]]; then
+    log "check fails while a dead session remains; the next session sweeps it up"
+    echo applied:route > "$CRASH"
+    start_helper dead; client dead --hold 1 || true; wait_helper_exit || true; rm -f "$CRASH"
     check "check fails before cleanup"           eval '! run_check'
-    start_helper recovered; kill -TERM "$HPID"
-    check "serve cleaned up and stopped"         wait_helper_exit
+    start_helper next; client next --bench 20 || true
+    check "the next session got its names"       grep -q "^STARTED .*tun=$TUN .*phone_ip=$PHONE_IP" "$S/client-next.log"
+    check "helper exited"                        wait_helper_exit
+    check "check passes"                         run_check
+    check "baseline restored"                    baseline_ok next
 fi
-check "check passes after cleanup"               run_check
-check "baseline restored"                        baseline_ok blocked
 
 echo; rig_end

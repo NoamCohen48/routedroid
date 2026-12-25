@@ -97,7 +97,9 @@ pub struct ConnectionSpec {
     pub lan_if: IfName,
     /// The requested address; `None` while (and after) leasing one.
     pub phone_ip: Option<Ipv4Addr>,
+    /// The TUN to ask for, and whether only that one will do.
     pub tun: IfName,
+    pub exact_tun: bool,
     pub mtu: u32,
     pub dns: DnsChoice,
     pub connect_timeout: Duration,
@@ -115,6 +117,7 @@ impl ConnectionSpec {
             serial: start.serial,
             lan_if: start.lan_if,
             phone_ip: start.phone_ip,
+            exact_tun: start.tun.is_some(),
             tun,
             mtu: start.mtu,
             dns: start.dns,

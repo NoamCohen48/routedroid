@@ -11,11 +11,11 @@ use routedroid_helper_ipc::IfName;
 use super::{
     Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, NftTable, Proxy, Route, Rule,
 };
-use crate::op::SysctlKey;
 
 mod chains;
 mod command;
 mod egress;
+mod forwarding;
 mod link;
 mod monitor;
 mod neighbourhood;
@@ -25,7 +25,6 @@ mod proxy;
 mod route;
 mod rule;
 mod ruleset;
-mod sysctl;
 mod tun;
 
 pub use monitor::Monitor;
@@ -80,16 +79,8 @@ impl Kernel for System {
         Ok(device)
     }
 
-    fn delete_link(&self, index: u32) -> Result<()> {
-        link::delete(index)
-    }
-
     fn add_route(&self, route: &HostRoute) -> Result<()> {
         route::add(route)
-    }
-
-    fn delete_route(&self, route: &HostRoute) -> Result<()> {
-        route::delete(route)
     }
 
     fn add_egress(&self, egress: &Egress, lan_index: u32) -> Result<()> {
@@ -112,8 +103,8 @@ impl Kernel for System {
         proxy::delete(index, addr)
     }
 
-    fn delete_egress(&self, egress: &Egress) -> Result<()> {
-        egress::delete(egress)
+    fn delete_egress(&self, phone_ip: Ipv4Addr) -> Result<()> {
+        egress::delete(phone_ip)
     }
 
     fn create_firewall(&self, firewall: &Firewall) -> Result<()> {
@@ -144,19 +135,15 @@ impl Kernel for System {
         routedroid_dhcp::release_now(lease)
     }
 
-    fn sysctl_read(&self, key: &SysctlKey) -> Result<Option<String>> {
-        sysctl::read(key)
+    fn forwarding(&self, ifname: &IfName) -> Result<Option<String>> {
+        forwarding::read(ifname)
     }
 
-    fn sysctl_write(&self, key: &SysctlKey, value: &str) -> Result<()> {
-        sysctl::write(key, value)
+    fn set_forwarding(&self, ifname: &IfName, value: &str) -> Result<()> {
+        forwarding::write(ifname, value)
     }
 
     fn forwards(&self) -> Result<bool> {
-        sysctl::forwards()
-    }
-
-    fn boot_id(&self) -> Result<String> {
-        sysctl::boot_id()
+        forwarding::host()
     }
 }

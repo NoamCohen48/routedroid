@@ -8,10 +8,9 @@ use anyhow::{Result, bail, ensure};
 use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
 
-use crate::journal::Reservation;
-use crate::kernel::{Egress, Firewall};
-use crate::op::{Leaf, Op};
+use crate::kernel::{Egress, Firewall, Kernel};
 use crate::policy::Policy;
+use crate::records::Record;
 use crate::session_id::SessionId;
 use crate::survey::unsuitable;
 
@@ -32,7 +31,9 @@ pub use routedroid_helper_ipc::TUN_PREFIX;
 pub struct Request {
     pub lan_if: IfName,
     pub phone_ip: Ipv4Addr,
+    /// Must be the TUN's name if `exact_tun`, else only the first choice.
     pub tun: IfName,
+    pub exact_tun: bool,
     pub mtu: u32,
     pub lease: Option<Held>,
     /// The lease's router: the phone's gateway, if it is on the LAN.
@@ -59,6 +60,7 @@ impl Plan {
             lan_if,
             phone_ip,
             tun,
+            exact_tun,
             mtu,
             lease,
             router,
@@ -91,7 +93,7 @@ impl Plan {
         if let Some(reason) = unsuitable(lan, &[]) {
             bail!("{lan_if} cannot carry phones: {reason}");
         }
-        ensure!(!facts.tun_exists, "{tun} already exists");
+        ensure!(!exact_tun || !facts.tun_exists, "{tun} already exists");
         let host = address::check(phone_ip, lan_if, lan.index, facts)?;
         let egress = egress::plan(phone_ip, *router, lan.index, &host, facts)?;
 
@@ -129,11 +131,22 @@ impl Plan {
         &self.egress
     }
 
-    pub fn reservation(&self) -> Reservation {
-        Reservation {
-            tun: self.request.tun.clone(),
-            phone_ip: self.request.phone_ip,
+    /// Take the first free `phoneN` instead if the TUN's name is taken and
+    /// need not be kept. Right under the lock: several users' daemons, each
+    /// knowing only its own phones, all ask for `phone0`.
+    pub fn settle_tun(&mut self, kernel: &impl Kernel, others: &[Record]) -> Result<()> {
+        let links = kernel.links()?;
+        let taken = |name: &IfName| {
+            links.iter().any(|link| link.name == name.as_str())
+                || others.iter().any(|other| other.tun == *name)
+        };
+        if !self.request.exact_tun && taken(&self.request.tun) {
+            self.request.tun = (0..)
+                .filter_map(|n| IfName::new(format!("{TUN_PREFIX}{n}")).ok())
+                .find(|name| !taken(name))
+                .expect("a free phoneN");
         }
+        Ok(())
     }
 
     pub fn firewall(&self) -> Firewall {
@@ -151,55 +164,14 @@ impl Plan {
             tag: self.session.tag(),
         }
     }
+}
 
-    /// Mutations in application order. Deny-first: the firewall exists before
-    /// anything forwards, the phone's egress before it can send, and the
-    /// route that attracts traffic comes last.
-    /// A held lease comes first, so it is given back last.
-    pub fn ops(&self) -> Vec<Op> {
-        let Request {
-            lan_if,
-            phone_ip,
-            tun,
-            lease,
-            ..
-        } = &self.request;
-        let sysctl = |ifname: &IfName, leaf| Op::Sysctl {
-            ifname: ifname.clone(),
-            leaf,
-        };
-        let lease = lease.iter().map(|held| Op::Lease {
-            lan_if: lan_if.clone(),
-            client_id: held.client_id.clone(),
-            address: held.address,
-            server_id: held.server_id,
-            server_mac: held.server_mac.clone(),
-        });
-        lease
-            .chain([
-                Op::Tun { name: tun.clone() },
-                Op::NftTable { tun: tun.clone() },
-                sysctl(tun, Leaf::Forwarding),
-                sysctl(lan_if, Leaf::Forwarding),
-                Op::Proxy {
-                    phone_ip: *phone_ip,
-                    lan_if: lan_if.clone(),
-                },
-                Op::Egress {
-                    phone_ip: *phone_ip,
-                    lan_if: lan_if.clone(),
-                    table: self.egress.table,
-                    lan_net: self.egress.lan_net,
-                    prefix: self.egress.prefix,
-                    gateway: self.egress.gateway,
-                },
-                Op::Route {
-                    dst: *phone_ip,
-                    tun: tun.clone(),
-                    src: self.host_ip,
-                },
-            ])
-            .collect()
+#[cfg(test)]
+impl Plan {
+    /// Ask for `tun`, or whatever is free.
+    pub fn prefer_tun(&mut self, tun: &str) {
+        self.request.tun = IfName::new(tun).unwrap();
+        self.request.exact_tun = false;
     }
 }
 

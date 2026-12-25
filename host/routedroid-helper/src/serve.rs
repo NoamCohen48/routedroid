@@ -4,6 +4,7 @@
 //!
 //! SIGTERM and SIGINT end every relay, and each session is undone before
 //! the process exits; `cleanup` after an exit is the backstop, not the plan.
+//! Nothing is touched before a controller is admitted.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,14 +14,13 @@ use anyhow::{Context, Result};
 use routedroid_helper_ipc::{Activated, Activation, Listener};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::watch;
-use tokio::task::{JoinSet, spawn_blocking};
+use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 use crate::admit::{Gate, admit};
 use crate::connection;
 use crate::env::Env;
 use crate::kernel::System;
-use crate::recovery;
 
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(200);
 
@@ -37,12 +37,6 @@ pub async fn serve(
     activation: Option<Activation>,
 ) -> Result<()> {
     let env = Arc::new(env);
-    // Orphans cannot collide with new sessions (their journals reserve their
-    // names), so a failed cleanup is reported, not fatal.
-    let recovering = Arc::clone(&env);
-    if let Err(e) = spawn_blocking(move || recovery::cleanup(&recovering)).await? {
-        warn!(error = %format!("{e:#}"), "startup cleanup incomplete");
-    }
     let shutdown = shutdown_signal()?;
 
     let listener = match activation.map(Activation::register).transpose()? {

@@ -1,5 +1,5 @@
 //! BOOTP/DHCP message codec (RFC 2131/2132/3396/3442) and the message
-//! builders for every state in architecture.md §6.1. Pure functions.
+//! builders for every state in `.docs/architecture.md` (DHCP). Pure functions.
 
 use std::fmt;
 

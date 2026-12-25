@@ -150,16 +150,7 @@ async fn call(
         Response::Devices { devices } => Incoming::Devices(devices),
         Response::Status { connections } => Incoming::Connections(connections),
         Response::Interfaces { interfaces } => Incoming::Interfaces(interfaces),
-        Response::Started {
-            serial,
-            lan_if,
-            tun,
-            ..
-        } => Incoming::Started {
-            serial,
-            lan_if,
-            tun,
-        },
+        Response::Started { serial, lan_if, .. } => Incoming::Started { serial, lan_if },
         Response::Stopped { .. } => Incoming::Stopped,
         Response::Remembered { phone } => Incoming::Remembered {
             label: phone.label(),

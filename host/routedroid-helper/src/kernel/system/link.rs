@@ -1,4 +1,4 @@
-//! Links over rtnetlink: look up by name, list, configure, delete by index.
+//! Links over rtnetlink: look up by name, list, configure.
 
 use anyhow::{Context, Result};
 use netlink_packet_route::RouteNetlinkMessage;
@@ -82,11 +82,4 @@ pub fn configure(index: u32, alias: &str, mtu: u32) -> Result<()> {
     request.attributes.push(LinkAttribute::Mtu(mtu));
     netlink::change(RouteNetlinkMessage::SetLink(request), 0)
         .with_context(|| format!("configure link #{index}"))
-}
-
-pub fn delete(index: u32) -> Result<()> {
-    let mut request = LinkMessage::default();
-    request.header.index = index;
-    netlink::change(RouteNetlinkMessage::DelLink(request), 0)
-        .with_context(|| format!("delete link #{index}"))
 }

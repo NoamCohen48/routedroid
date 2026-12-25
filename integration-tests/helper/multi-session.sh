@@ -6,12 +6,13 @@
 #   ./multi-session.sh
 #
 # Checks: both TUNs and both per-session nft tables coexist; the LAN
-# interface's forwarding is claimed once and restored only when
+# interface's forwarding is recorded once and restored only when
 # the last session ends (and left alone by the first one to end); a phone
 # cannot reach the other phone through the host (its own routing table
-# holds only the LAN); a duplicate TUN name or
-# phone address is refused; one controller's death undoes only its session;
-# doctor finds and repairs what a lost journal left behind.
+# holds only the LAN); a TUN name or phone address in use is refused, and a
+# controller that names no TUN gets the next free one; one controller's death
+# undoes only its session; doctor finds and repairs what a session whose record
+# was lost left behind.
 set -u -o pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=../lib.sh
@@ -48,17 +49,13 @@ client_bg() {
     ( exec "${NS[@]}" "$CLIENT" --socket "$S/helper.sock" --lan-if $LAN_IF --phone-ip "$ip" --tun "$tun" "$@" > "$S/client-$name.log" 2>&1 ) &
 }
 started() { local _; for _ in $(seq 1 50); do grep -q ^STARTED "$S/client-$1.log" && return 0; sleep 0.1; done; return 1; }
-claim_holders() {
-    python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))['holders']))" \
-        "$S/state/sysctl/net.ipv4.conf.$LAN_IF.forwarding.json" 2>/dev/null || echo 0
-}
+records() { find "$S/state" -name '*.json' | wc -l; }
 link_up() { in_ns ip link show "$1" >/dev/null 2>&1; }
 no_link() { ! link_up "$1"; }
 has_table() { in_ns nft list tables | grep -q "routedroid_$1"; }
 no_table() { ! has_table "$1"; }
 routed_via() { in_ns ip -4 route show "$1/32" | grep -q "$2"; }
-forwarding_held_by() { sysctl_is forwarding 1 && [[ $(claim_holders) -eq $1 ]]; }
-none_left() { ! compgen -G "$1" >/dev/null; }
+forwarding_held_by() { sysctl_is forwarding 1 && [[ $(records) -eq $1 ]]; }
 # The probe phone's own table: the LAN, and no route at all to B's TUN.
 egress_via_lan() { in_ns ip -4 route get 10.90.0.50 from 10.90.0.9 iif phone2 | grep -q "dev $LAN_IF table"; }
 no_path_to_b() { ! in_ns ip -4 route get "$B_IP" from 10.90.0.9 iif phone2 >/dev/null 2>&1; }
@@ -90,6 +87,11 @@ echo "== refusals"
 client dup-tun phone0 10.90.0.10; check "duplicate TUN refused" grep -q "already exists" "$S/client-dup-tun.log"
 client dup-ip phone3 $A_IP;      check "duplicate phone address refused" grep -q "already has a host route" "$S/client-dup-ip.log"
 
+echo "== another user's daemon, which cannot know phone0 and phone1 are taken"
+in_ns "$CLIENT" --socket "$S/helper.sock" --lan-if $LAN_IF --phone-ip 10.90.0.11 > "$S/client-any.log" 2>&1
+check "it gets the next free TUN"  grep -q "^STARTED .*tun=phone2 " "$S/client-any.log"
+check "and stopped cleanly"        grep -q ^STOPPED "$S/client-any.log"
+
 echo "== first session ends; shared sysctls stay for the survivor"
 kill -INT $BPID; wait $BPID; check "B stopped cleanly" grep -q ^STOPPED "$S/client-b.log"
 check "phone1 gone, phone0 stays"  eval 'no_link phone1 && link_up phone0'
@@ -102,8 +104,7 @@ echo "== last session ends; baseline restored"
 kill -INT $APID; wait $APID; check "A stopped cleanly" grep -q ^STOPPED "$S/client-a.log"
 check "no proxy ARP left"          proxies
 check "forwarding restored"        sysctl_is forwarding "$BASE_FWD"
-check "no claims left"             none_left "$S/state/sysctl/*.json"
-check "no journals left"           none_left "$S/state/journal/*.journal"
+check "no records left"            [ "$(records)" -eq 0 ]
 check "no tables left"             no_table ''
 
 echo "== one controller's death undoes only its session"
@@ -120,12 +121,12 @@ kill -INT $APID; wait $APID; check "A stopped cleanly" grep -q ^STOPPED "$S/clie
 check "baseline restored after all" baseline
 check "helper check passes"        "${HELPER[@]}" check
 
-echo "== doctor: leftovers whose journal is gone"
+echo "== doctor: leftovers whose record is gone"
 check "doctor finds nothing"       "${HELPER[@]}" doctor
 echo active > "$S/crash-at"
 client crashed phone0 $A_IP --hold 30
 wait $HPID 2>/dev/null
-rm -f "$S/crash-at" "$S"/state/journal/*.journal
+rm -f "$S/crash-at" "$S"/state/*.json
 "${HELPER[@]}" doctor > "$S/doctor.txt" 2>&1
 check "doctor names the table"     grep -q "would: delete table inet routedroid_phone0" "$S/doctor.txt"
 check "and the egress"             grep -q "would: delete rule from $A_IP and table" "$S/doctor.txt"
@@ -135,6 +136,8 @@ check "and changed nothing"        has_table phone0
 check "repair says what it did"    grep -q "done: delete table inet routedroid_phone0" "$S/repair.txt"
 check "no tables left"             no_table ''
 check "no rules left"              eval "! in_ns ip -4 rule | grep -q 'proto 82'"
-check "baseline restored"          baseline
+check "no proxy ARP left"          proxies
+# What forwarding was before is only in the record, so it stays on.
+in_ns sh -c "echo $BASE_FWD > /proc/sys/net/ipv4/conf/$LAN_IF/forwarding"
 check "doctor finds nothing now"   "${HELPER[@]}" doctor
 rig_end

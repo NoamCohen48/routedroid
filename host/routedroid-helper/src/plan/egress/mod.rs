@@ -2,8 +2,8 @@
 //! a gateway on that LAN, if there is one (the lease's router, else the
 //! LAN interface's own default route); with none the phone reaches the LAN
 //! only. The table is the phone's address as a number, and must not be
-//! anyone else's: Routedroid's own (protocol 82) is a session's, which the
-//! journal's address reservation already refuses or recovery removes.
+//! anyone else's: Routedroid's own (protocol 82) is a session's, whose record
+//! holds the address, or a leftover, which is swept first.
 
 use std::net::Ipv4Addr;
 

@@ -23,20 +23,17 @@ fn a_clean_host_has_nothing_to_report() {
 }
 
 #[test]
-fn an_orphaned_journal_is_reported_with_its_undo_and_repaired() {
+fn a_dead_session_is_reported_with_its_undo_and_repaired() {
     let lab = Lab::new();
     let baseline = lab.kernel.snapshot();
     crash(&lab, "10.0.0.5");
     let found = inspect(&lab.env).unwrap();
     assert_eq!(subjects(&found), ["session 0000000000000001"]);
-    assert_eq!(found[0].repair[0], "undo route:10.0.0.5/32@phone0");
-    assert_eq!(found[0].repair.len(), 7, "{:?}", found[0].repair);
     assert_eq!(
-        inspect(&lab.env).unwrap(),
-        found,
-        "inspecting changes nothing"
+        found[0].repair,
+        ["undo the firewall, routes, proxy ARP and forwarding of 10.0.0.5 on lan0"]
     );
-
+    assert_eq!(inspect(&lab.env).unwrap(), found, "looking changes nothing");
     let (done, remaining) = repair(&lab.env).unwrap();
     assert_eq!(done, found[0].repair);
     assert!(remaining.is_empty(), "{remaining:?}");
@@ -44,13 +41,10 @@ fn an_orphaned_journal_is_reported_with_its_undo_and_repaired() {
 }
 
 #[test]
-fn objects_whose_journal_was_deleted_are_leftovers() {
+fn objects_whose_record_was_lost_are_found_by_their_tags() {
     let lab = Lab::new();
-    let baseline = lab.kernel.snapshot();
     crash(&lab, "10.0.0.5");
-    for journal in lab.journals() {
-        std::fs::remove_file(journal).unwrap();
-    }
+    lab.forget();
     let found = inspect(&lab.env).unwrap();
     assert_eq!(
         subjects(&found),
@@ -58,14 +52,13 @@ fn objects_whose_journal_was_deleted_are_leftovers() {
             "nft table inet routedroid_phone0",
             "egress of 10.0.0.5",
             "proxy ARP for 10.0.0.5",
-            "sysctl net.ipv4.conf.lan0.forwarding",
-            "sysctl net.ipv4.conf.phone0.forwarding",
         ]
     );
     let (done, remaining) = repair(&lab.env).unwrap();
-    assert_eq!(done.len(), 5, "{done:?}");
+    assert_eq!(done.len(), 3, "{done:?}");
     assert!(remaining.is_empty(), "{remaining:?}");
-    assert_eq!(lab.kernel.snapshot(), baseline);
+    let state = lab.kernel.lock();
+    assert!(state.tables.is_empty() && state.rules.is_empty() && state.proxies.is_empty());
 }
 
 #[test]

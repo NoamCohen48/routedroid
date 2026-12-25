@@ -5,15 +5,12 @@ case "$1" in
     *) exit 0 ;;
 esac
 [ -d /run/systemd/system ] && systemctl daemon-reload
-rm -rf /run/routedroid
-# dpkg removes the policy itself on purge; the state goes only if every
-# journal was replayed (nothing but lock files left), and then the group.
-if [ "$1" = purge ]; then
-    if [ -z "$(find /var/lib/routedroid -type f ! -name .lock 2>/dev/null)" ]; then
-        rm -rf /var/lib/routedroid
-        groupdel routedroid 2>/dev/null || true
-    else
-        echo "warning: /var/lib/routedroid still holds journals; kept, and group routedroid too" >&2
-    fi
+# A session that could not be undone keeps its record, for a reinstall to
+# finish; a reboot clears both.
+if [ -z "$(find /run/routedroid/sessions -name '*.json' 2>/dev/null)" ]; then
+    rm -rf /run/routedroid
 fi
+rm -rf /var/lib/routedroid # releases up to 0.1 kept state there
+# dpkg removes the policy itself on purge.
+[ "$1" = purge ] && groupdel routedroid 2>/dev/null
 exit 0

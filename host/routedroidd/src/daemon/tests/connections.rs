@@ -1,5 +1,8 @@
 use std::net::Ipv4Addr;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use routedroid_helper_ipc::Request;
 use routedroid_ipc::{ConnectionState, EndReason, Kind, Outcome};
 use routedroid_proto::frame::{Frame, MessageType};
 
@@ -149,9 +152,7 @@ async fn a_start_outside_the_policy_is_refused_before_it_begins() {
 #[tokio::test]
 async fn a_refusing_helper_fails_the_connection_and_frees_the_serial() {
     let mut lab = Lab::new(&[PHONE]).await;
-    lab.helper
-        .refuse
-        .store(true, std::sync::atomic::Ordering::SeqCst);
+    lab.helper.refuse.store(true, Ordering::SeqCst);
     lab.connections
         .start(request(PHONE, [10, 0, 0, 7]))
         .await
@@ -172,13 +173,60 @@ async fn a_refusing_helper_fails_the_connection_and_frees_the_serial() {
     );
     assert!(lab.adb.record(PHONE).is_none(), "nothing reached the phone");
 
-    lab.helper
-        .refuse
-        .store(false, std::sync::atomic::Ordering::SeqCst);
+    lab.helper.refuse.store(false, Ordering::SeqCst);
     lab.connections
         .start(request(PHONE, [10, 0, 0, 7]))
         .await
         .unwrap();
     FakeApp::connect(&lab.adb, PHONE).await;
     lab.until(PHONE, is_active).await;
+}
+
+#[tokio::test]
+async fn a_stop_does_not_wait_for_a_helper_still_starting() {
+    let lab = Lab::new(&[PHONE]).await;
+    lab.helper.stall.store(true, Ordering::SeqCst);
+    lab.connections
+        .start(request(PHONE, [10, 0, 0, 7]))
+        .await
+        .unwrap();
+    let asked = || {
+        let seen = lab.helper.seen.lock().unwrap();
+        seen.iter().any(|r| matches!(r, Request::Start { .. }))
+    };
+    while !asked() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let stop = tokio::time::timeout(Duration::from_secs(2), lab.connections.stop(PHONE));
+    let outcome = stop.await.expect("stopped at once").unwrap();
+    assert_eq!(
+        outcome,
+        Outcome::Clean {
+            reason: EndReason::StoppedEarly
+        }
+    );
+    assert_eq!(lab.helper.stops(), 1, "the helper was told, not cut off");
+    assert!(lab.adb.record(PHONE).is_none(), "nothing reached the phone");
+}
+
+#[tokio::test]
+async fn the_status_names_the_tun_the_helper_made() {
+    let mut lab = Lab::new(&[PHONE, OTHER]).await;
+    lab.helper.names_taken.store(true, Ordering::SeqCst);
+    lab.connections
+        .start(request(PHONE, [10, 0, 0, 7]))
+        .await
+        .unwrap();
+    lab.until(PHONE, |s| {
+        matches!(s, ConnectionState::WaitingForApp { .. })
+    })
+    .await;
+    assert_eq!(lab.connections.info().remove(0).tun, "phone7");
+    let mut named = request(OTHER, [10, 0, 0, 8]);
+    named.tun = Some("phone7".into());
+    let error = lab.connections.start(named).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "TUN phone7 is already used by another connection"
+    );
 }

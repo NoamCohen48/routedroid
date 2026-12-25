@@ -3,7 +3,7 @@
 # fresh install, the steps its message gives, a full phone session, an
 # upgrade under a live session (it must survive: needrestart is told not to
 # restart helper instances), removal under a live session (nothing left
-# behind), and purge (no policy, state or group).
+# behind), and purge (no policy or group).
 #
 #   host/packaging/build.sh && PHONE=04e8:6860 ./lab.sh up router ubuntu
 #   ./package.sh SERIAL
@@ -47,5 +47,5 @@ check "removal undid the session"          nothing_left
 check "the policy and group are kept"      pc 'test -f /etc/routedroid/helper.toml && getent group routedroid'
 echo "== purge"
 apt purge -y routedroid > "$S/purge"
-check "no policy, state or group"          pc '! test -e /etc/routedroid && ! test -e /var/lib/routedroid && ! getent group routedroid'
+check "no policy, state or group"          pc '! test -e /etc/routedroid && ! test -e /run/routedroid && ! getent group routedroid'
 rig_end

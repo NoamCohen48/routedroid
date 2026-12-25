@@ -17,7 +17,7 @@ pub fn add(egress: &Egress, lan_index: u32) -> Result<()> {
     for message in routes(egress, lan_index) {
         add_route(egress, message)?;
     }
-    rule::add(&egress.rule())
+    rule::add(&Egress::rule(egress.phone_ip))
 }
 
 /// Whether anything was missing.
@@ -26,7 +26,7 @@ pub fn restore(egress: &Egress, lan_index: u32) -> Result<bool> {
     for message in routes(egress, lan_index) {
         restored |= netlink::unless_exists(add_route(egress, message))?;
     }
-    restored |= netlink::unless_exists(rule::add(&egress.rule()))?;
+    restored |= netlink::unless_exists(rule::add(&Egress::rule(egress.phone_ip)))?;
     Ok(restored)
 }
 
@@ -59,10 +59,14 @@ fn routes(egress: &Egress, lan_index: u32) -> Vec<RouteMessage> {
     routes
 }
 
-pub fn delete(egress: &Egress) -> Result<()> {
-    rule::delete(&egress.rule())?;
-    for owned in route::all()?.iter().filter(|r| egress.owns(r)) {
-        let mut message = selector(egress, owned);
+pub fn delete(phone_ip: Ipv4Addr) -> Result<()> {
+    let table = u32::from(phone_ip);
+    rule::delete(&Egress::rule(phone_ip))?;
+    for owned in route::all()?
+        .iter()
+        .filter(|r| r.table == table && r.protocol == ROUTE_PROTOCOL)
+    {
+        let mut message = selector(owned);
         message.header.scope = RouteScope::NoWhere;
         message.header.kind = RouteType::Unspec;
         match netlink::change(RouteNetlinkMessage::DelRoute(message), 0) {
@@ -70,10 +74,7 @@ pub fn delete(egress: &Egress) -> Result<()> {
             Err(e) if netlink::is_absent(&e) => {}
             Err(e) => {
                 return Err(e).with_context(|| {
-                    format!(
-                        "delete {}/{} from table {}",
-                        owned.dst, owned.prefix, egress.table
-                    )
+                    format!("delete {}/{} from table {table}", owned.dst, owned.prefix)
                 });
             }
         }
@@ -88,18 +89,15 @@ fn message(
     prefix: u8,
     fill: impl FnOnce(&mut RouteMessage),
 ) -> RouteMessage {
-    let mut message = selector(
-        egress,
-        &Route {
-            table: egress.table,
-            dst,
-            prefix,
-            gateway: None,
-            oif: None,
-            protocol: ROUTE_PROTOCOL,
-            metric: 0,
-        },
-    );
+    let mut message = selector(&Route {
+        table: egress.table,
+        dst,
+        prefix,
+        gateway: None,
+        oif: None,
+        protocol: ROUTE_PROTOCOL,
+        metric: 0,
+    });
     message.header.scope = RouteScope::Universe;
     message.header.kind = RouteType::Unicast;
     fill(&mut message);
@@ -107,13 +105,13 @@ fn message(
 }
 
 /// Table (as the attribute: it is past 255), protocol and destination.
-fn selector(egress: &Egress, route: &Route) -> RouteMessage {
+fn selector(route: &Route) -> RouteMessage {
     let mut message = RouteMessage::default();
     message.header.address_family = AddressFamily::Inet;
     message.header.table = RouteHeader::RT_TABLE_UNSPEC;
     message.header.protocol = RouteProtocol::from(ROUTE_PROTOCOL);
     message.header.destination_prefix_length = route.prefix;
-    message.attributes = vec![RouteAttribute::Table(egress.table)];
+    message.attributes = vec![RouteAttribute::Table(route.table)];
     if route.prefix > 0 {
         message
             .attributes

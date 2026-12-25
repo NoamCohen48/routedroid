@@ -1,8 +1,8 @@
 //! Shared test scaffolding.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
 
 use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
@@ -13,55 +13,8 @@ use crate::kernel::Address;
 use crate::kernel::fake::Fake;
 use crate::plan::{Facts, Plan, Request};
 use crate::policy::Policy;
+use crate::records::Records;
 use crate::session_id::SessionId;
-
-/// Keeps tests that spawn processes apart from tests that hold `flock`s.
-/// A forked child shares its parent's open file descriptions, and so their
-/// locks, until it execs: a journal dropped and re-taken during that window
-/// reads as live. Reader-preferring, so a test may hold several `Scratch`es.
-struct ForkGate {
-    /// Live `Scratch`es; `None` while a process-spawning test runs.
-    readers: Mutex<Option<usize>>,
-    changed: Condvar,
-}
-
-static GATE: ForkGate = ForkGate {
-    readers: Mutex::new(Some(0)),
-    changed: Condvar::new(),
-};
-
-pub struct Spawning(());
-
-/// Held by a test for as long as it spawns processes.
-pub fn spawning() -> Spawning {
-    let mut readers = GATE
-        .changed
-        .wait_while(GATE.readers.lock().unwrap(), |r| *r != Some(0))
-        .unwrap();
-    *readers = None;
-    Spawning(())
-}
-
-impl Drop for Spawning {
-    fn drop(&mut self) {
-        *GATE.readers.lock().unwrap() = Some(0);
-        GATE.changed.notify_all();
-    }
-}
-
-fn enter() {
-    let mut readers = GATE
-        .changed
-        .wait_while(GATE.readers.lock().unwrap(), |r| r.is_none())
-        .unwrap();
-    *readers = readers.map(|n| n + 1);
-}
-
-fn leave() {
-    let mut readers = GATE.readers.lock().unwrap();
-    *readers = readers.map(|n| n - 1);
-    GATE.changed.notify_all();
-}
 
 /// A fresh directory under the system temp dir, removed on drop.
 pub struct Scratch(PathBuf);
@@ -69,7 +22,6 @@ pub struct Scratch(PathBuf);
 impl Scratch {
     pub fn new() -> Self {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
-        enter();
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("rd-helper-test-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -85,7 +37,6 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-        leave();
     }
 }
 
@@ -117,12 +68,12 @@ impl Lab {
             "[[interface]]\nname = \"lan0\"\nphone_addresses = [\"10.0.0.0/24\"]\ndhcp = true\n",
         )
         .unwrap();
-        let env = Env::new(
-            kernel.clone(),
-            &scratch.path().join("state"),
+        let env = Env {
+            kernel: kernel.clone(),
+            state_dir: scratch.path().join("state"),
             policy,
-            CrashHook::disabled(),
-        );
+            hook: CrashHook::disabled(),
+        };
         Self {
             kernel,
             env: Arc::new(env),
@@ -150,6 +101,7 @@ impl Lab {
             lan_if: IfName::new("lan0").unwrap(),
             phone_ip: phone_ip.parse().unwrap(),
             tun: IfName::new(tun).unwrap(),
+            exact_tun: true,
             mtu: 1400,
             router: lease.as_ref().map(|held| held.server_id),
             lease,
@@ -159,13 +111,20 @@ impl Lab {
         Plan::build(SessionId::from_raw(session), request, &policy, &facts)
     }
 
-    pub fn journals(&self) -> Vec<PathBuf> {
-        let dir = &self.env.journal_dir;
-        let mut out: Vec<_> = std::fs::read_dir(dir)
-            .map(|d| d.map(|e| e.unwrap().path()).collect())
-            .unwrap_or_default();
-        out.retain(|p| p.extension().is_some_and(|e| e == "journal"));
-        out
+    /// How many sessions are on record.
+    pub fn recorded(&self) -> usize {
+        self.records().all().unwrap().len()
+    }
+
+    /// Lose every record, as by hand.
+    pub fn forget(&self) {
+        for (path, _) in self.records().all().unwrap() {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    fn records(&self) -> Records {
+        Records::lock(&self.env.state_dir).unwrap()
     }
 }
 

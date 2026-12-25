@@ -1,10 +1,8 @@
-# Privileged helper (architecture §5.3): one instance per controller
+# Privileged helper: one instance per controller
 # connection (the socket unit is Accept=yes), no restart, and an independent
-# root-owned cleanup after any exit. Each `serve` also replays orphaned
-# journals before it accepts; an orphan's journal keeps reserving its TUN name
-# and phone address, so it never blocks other sessions. Instances share the
-# LAN interface's sysctls through reference-counted claims in
-# /var/lib/routedroid/sysctl.
+# root-owned cleanup after any exit. Each session also sweeps what dead ones
+# left before it starts. Instances take turns under one lock in
+# /run/routedroid/sessions, where each session keeps a record for its undo.
 [Unit]
 Description=Routedroid privileged helper (session %i)
 Requires=routedroid-helper.socket
@@ -26,9 +24,8 @@ ExecStopPost=@LIBEXECDIR@/routedroid-helper cleanup
 # SIGTERM ends the relay and the helper undoes the session itself; the whole
 # cgroup (an `nft` child included) is killed only if that overruns.
 TimeoutStopSec=10
-# Journals and claims in /var/lib/routedroid; socket and crash hook in /run/routedroid.
-StateDirectory=routedroid
-StateDirectoryMode=0700
+# The socket and the session records. Everything recorded is kernel state (or
+# a lease), so a reboot may forget it; an instance's exit may not.
 RuntimeDirectory=routedroid
 RuntimeDirectoryPreserve=yes
 UMask=0077
@@ -41,9 +38,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelModules=yes
-# /proc/sys is read-only except the per-interface IPv4 leaves the helper
-# claims (conf/<if>/forwarding, and proxy_arp to undo older releases); ip_forward, conf/all and
-# conf/default stay out of reach even for a buggy helper.
+# /proc/sys is read-only except the per-interface IPv4 leaves, of which the
+# helper changes conf/<if>/forwarding; ip_forward, conf/all and conf/default stay out of reach even for a buggy helper.
 ProtectKernelTunables=yes
 ReadWritePaths=/proc/sys/net/ipv4/conf
 ProtectProc=invisible

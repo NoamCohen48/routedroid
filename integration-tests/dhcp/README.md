@@ -1,6 +1,6 @@
 # DHCP alias lab (`netns-dhcp.sh`)
 
-Integration test (first run for Phase 0 §3.3) for the raw-socket DHCP client
+Integration test for the raw-socket DHCP client
 (`host/routedroid-dhcp`) against dnsmasq, entirely inside network namespaces.
 The probe must obtain, renew, restore and release *additional* leases for
 phone identities (option 61) on an interface that already has "the PC's
@@ -54,7 +54,7 @@ classless-route decoding, builder/state-table conformance.
   magic cookie match and option 53 is present; options are length-checked
   individually; the UDP checksum is verified unless the kernel flags the
   frame `TP_STATUS_CSUMNOTREADY` (locally generated over veth).
-- States per architecture.md §6.1: DISCOVER → OFFER(s) → SELECTING REQUEST
+- States (the packet table is in `.docs/architecture.md`): DISCOVER → OFFER(s) → SELECTING REQUEST
   (50 + 54) → ACK; INIT-REBOOT REQUEST (50, no 54, broadcast); RENEW
   (unicast raw frame to the ACK's source MAC, `LEASE_IP -> SERVER_IP`,
   `ciaddr`, no 50/54); REBIND (same, broadcast) at T2; RELEASE (unicast,
@@ -70,9 +70,9 @@ classless-route decoding, builder/state-table conformance.
   3 declines. A bound address is announced twice and watched: another
   station claiming it while held ends the lease (DECLINE, exit non-zero).
 
-## Checks vs. the §3.3 acceptance list
+## Checks
 
-| §3.3 acceptance item | Lab check | Status |
+| Requirement | Lab check | Status |
 |---|---|---|
 | PC retains its original lease/address | `ip -4 addr` on `hv` is exactly `192.168.50.10/24` before, after acquire, after concurrent acquires, after renew; no `.100-.150` address anywhere in host-ns | proven in ns |
 | extra identity receives a distinct lease | check 1: lease in range, record fields (prefix/router/server id/server MAC/lease) match dnsmasq; lease file lists the hex client-id | proven in ns |

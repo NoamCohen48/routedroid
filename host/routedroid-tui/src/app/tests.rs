@@ -98,7 +98,6 @@ fn a_failed_end_stays_on_the_row_until_the_next_start() {
     app.apply(Incoming::Started {
         serial: "one".into(),
         lan_if: "eno1".into(),
-        tun: "phone0".into(),
     });
     assert!(!app.last_end.contains_key("one"));
 }
