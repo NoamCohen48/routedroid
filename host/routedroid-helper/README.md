@@ -43,22 +43,35 @@ controller.
 - **doctor** (`Inspect`/`Repair` over the socket, `routedroid-helper doctor
   [--repair]` as root, `routedroid doctor [--repair]` for everyone else):
   orphaned or unreadable journals with the undo each still needs, objects
-  proven Routedroid's (a `routedroid:<session>` tag, protocol 82 in a phone's
-  egress table) that no journal accounts for, sysctl holders without a
+  proven Routedroid's (a `routedroid:<session>` tag, protocol 82 on a proxy ARP
+  entry or in a phone's egress table) that no journal accounts for, sysctl holders without a
   journal, and the host's own forward chains with policy drop (which drop
   phone traffic Routedroid's chain accepted). Without `--repair` it changes
   nothing and names every change it would make; objects are listed before
   journals are read, so a session starting meanwhile is never a leftover;
 - **controller death** closes the socket → the helper undoes everything and exits;
+- **the host may change underneath**: the helper listens for link, address,
+  route and forwarding changes and puts back whatever the kernel dropped of
+  the session (routes with a deleted address, proxy ARP entries with a lost
+  carrier). A host address replaced for more than 10 s ends the session with
+  `SessionEnded`; so does the interface going down;
 - **shared sysctls are reference-counted** (`/var/lib/routedroid/sysctl/<key>.json`,
   updated under `flock`): the first session on a LAN interface records the
-  baseline of `forwarding`/`proxy_arp`, later ones add themselves as holders,
-  the last one out restores the baseline — and only if the kernel still shows
-  the value Routedroid wrote.
+  baseline of `forwarding`, later ones add themselves as holders, the last one
+  out restores the baseline, and only if forwarding is still Routedroid's
+  doing: not if the host's `ip_forward` was turned on meanwhile, nor if the
+  claim is from before a reboot. Someone setting that one interface to 1 while
+  it is 1 already cannot be noticed;
+- **forwarding opens nothing else**: while the LAN interface forwards only
+  because of Routedroid, the session table's `guard` chain drops what the LAN
+  sends through the host to anything but a phone. It is emptied when the
+  host's `ip_forward` is turned on.
 
 Mutations per session, in order (deny-first): the lease (if any), TUN, nftables table
 `inet routedroid_<tun>` (one table per session), `forwarding` on the TUN and LAN
-interface, `proxy_arp` on the LAN interface, the phone's egress, `/32` route
+interface, a proxy ARP entry for the phone's address on the LAN interface (not
+the `proxy_arp` sysctl, which answers for every address the host would route
+elsewhere), the phone's egress, `/32` route
 to the phone via the TUN. A phone address that is already routed anywhere on
 the host is refused.
 

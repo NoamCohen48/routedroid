@@ -18,6 +18,11 @@ pub fn create(nft: &Path, firewall: &Firewall) -> Result<()> {
     command::run(nft, &["-f", "-"], Some(&ruleset::render(firewall)), TIMEOUT).map(drop)
 }
 
+pub fn set_guard(nft: &Path, firewall: &Firewall, on: bool) -> Result<()> {
+    let script = ruleset::render_guard(firewall, on);
+    command::run(nft, &["-f", "-"], Some(&script), TIMEOUT).map(drop)
+}
+
 pub fn find(nft: &Path, name: &str) -> Result<Option<NftTable>> {
     let json = command::run(nft, &["-j", "list", "tables", "inet"], None, TIMEOUT)?;
     parse_tables(&json, name)

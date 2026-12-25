@@ -1,5 +1,5 @@
-//! Objects proven Routedroid's (a `routedroid:<session>` tag, or route
-//! protocol 82 in a phone's egress table) that no journal accounts for: a
+//! Objects proven Routedroid's (a `routedroid:<session>` tag, or protocol 82
+//! on a proxy ARP entry or in a phone's egress table) that no journal accounts for: a
 //! journal lost to a bug or deleted by hand. Objects are listed before the
 //! journals are read: a session writes its journal before its first object,
 //! so one starting meanwhile is never mistaken for a leftover.
@@ -12,7 +12,7 @@ use routedroid_helper_ipc::Finding;
 
 use crate::env::Env;
 use crate::journal;
-use crate::kernel::{EGRESS_PRIORITY, Egress, Kernel, MAIN_TABLE, ROUTE_PROTOCOL};
+use crate::kernel::{EGRESS_PRIORITY, Egress, Kernel, MAIN_TABLE, Proxy, ROUTE_PROTOCOL};
 use crate::op::SysctlKey;
 use crate::session_id::SessionId;
 
@@ -30,6 +30,8 @@ pub enum Leftover {
     },
     /// The rule and table of a phone address no journal reserves.
     Egress { phone_ip: Ipv4Addr },
+    /// A proxy ARP entry for an address no journal reserves.
+    Proxy(Proxy),
     /// Sysctl holders without a journal; `cleanup` drops them.
     Claim {
         key: SysctlKey,
@@ -41,6 +43,7 @@ pub fn find<K: Kernel>(env: &Env<K>) -> Result<Vec<Leftover>> {
     let kernel = &env.kernel;
     let (links, tables) = (kernel.links()?, kernel.nft_tables()?);
     let (rules, routes) = (kernel.rules()?, kernel.routes()?);
+    let proxies = kernel.proxies()?;
     let sessions = journal::sessions(&env.journal_dir)?;
     let reserved: BTreeSet<Ipv4Addr> = journal::reservations(&env.journal_dir)?
         .into_iter()
@@ -91,6 +94,12 @@ pub fn find<K: Kernel>(env: &Env<K>) -> Result<Vec<Leftover>> {
             .into_iter()
             .map(|phone_ip| Leftover::Egress { phone_ip }),
     );
+    out.extend(
+        proxies
+            .into_iter()
+            .filter(|p| p.protocol == ROUTE_PROTOCOL && !reserved.contains(&p.addr))
+            .map(Leftover::Proxy),
+    );
     for (key, holders) in env.claims.unheld(&sessions)? {
         out.push(Leftover::Claim { key, holders });
     }
@@ -118,6 +127,11 @@ impl Leftover {
                     u32::from(*phone_ip)
                 ),
             ),
+            Leftover::Proxy(proxy) => (
+                format!("proxy ARP for {}", proxy.addr),
+                "the entry outlived every session".into(),
+                format!("delete proxy ARP entry {}", proxy.addr),
+            ),
             Leftover::Claim { key, holders } => (
                 format!("sysctl {key}"),
                 format!("held for {} session(s) with no journal", holders.len()),
@@ -144,6 +158,7 @@ impl Leftover {
                 prefix: 0,
                 gateway: None,
             }),
+            Leftover::Proxy(proxy) => kernel.delete_proxy(proxy.index, proxy.addr),
             Leftover::Claim { .. } => Ok(()),
         }
     }

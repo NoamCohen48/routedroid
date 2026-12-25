@@ -1,6 +1,7 @@
 //! The packet path of an active session: TUN ↔ controller, until `Stop`,
 //! disconnect, shutdown, an I/O failure or the loss of the phone's address
-//! (reported by the keeper, which also has renewals passed on). It never returns early with
+//! (reported by the keeper, which also has renewals passed on) or the host's
+//! (reported by the watcher). It never returns early with
 //! `?`: every exit is an [`Ended`], so the caller always runs the undo.
 //!
 //! The helper is the privilege boundary, so it checks every packet itself

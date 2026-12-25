@@ -14,7 +14,10 @@ use crate::kernel::Kernel;
 use crate::op::Op;
 use crate::plan::Plan;
 
+mod repair;
 mod step;
+
+pub use repair::{Health, repair};
 
 pub struct Session<K: Kernel> {
     env: Arc<Env<K>>,

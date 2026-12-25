@@ -6,6 +6,7 @@
 use std::io;
 use std::time::Duration;
 
+use anyhow::Result;
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_DUMP, NLM_F_DUMP_INTR, NLM_F_REQUEST, NetlinkHeader, NetlinkMessage,
     NetlinkPayload,
@@ -125,4 +126,17 @@ pub fn is_absent(error: &io::Error) -> bool {
         error.raw_os_error(),
         Some(libc::ENODEV | libc::ENOENT | libc::ESRCH)
     )
+}
+
+/// `Ok(false)` where `result` is the kernel saying the object already exists.
+pub fn unless_exists(result: Result<()>) -> Result<bool> {
+    match result {
+        Ok(()) => Ok(true),
+        Err(e) if errno(&e) == Some(libc::EEXIST) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn errno(error: &anyhow::Error) -> Option<i32> {
+    error.downcast_ref::<io::Error>()?.raw_os_error()
 }

@@ -396,11 +396,11 @@ Phone traffic never consults the host's main routing table. Every session instal
 
 ## 10. Proxy ARP
 
-Proxy ARP is enabled only on selected IPv4 interfaces while at least one active phone alias uses that interface. Linux answers ARP for an alias because a more specific `/32` route points through `phoneN`.
+Each session adds one proxy ARP entry (`ip neigh add proxy ALIAS dev IF`, protocol 82) on its selected interface. The `proxy_arp` sysctl is not used: it answers for every address the host would route through another interface, which on a host with two interfaces on one LAN is the whole LAN. Linux answers ARP for an alias because a more specific `/32` route points through `phoneN`.
 
 Routedroid does not add the alias to the physical interface. This prevents Linux from treating the phone address as local and prevents PC services bound to wildcard addresses from accepting the phone's connections.
 
-The controller records the original per-interface proxy ARP setting and reference-counts use across devices. It restores a setting only when the last Routedroid user exits and only if the current value still matches the value Routedroid installed.
+The kernel drops an interface's entries when it loses its carrier and routes when their source address is deleted, so the helper listens for such changes and restores what is missing. If the host's address on the interface is replaced for more than 10 seconds, the session ends.
 
 ## 11. Firewall and Isolation
 
@@ -409,7 +409,8 @@ Routedroid creates a dedicated `inet routedroid` nftables table with generated, 
 - prerouting filter at raw priority (`-300`) drops every packet entering `phoneN` whose source is not in that session's active alias set, before conntrack and route classification;
 - input filter at priority `-10` drops all `phoneN` traffic while not ready and allows host-local traffic only when the source is the exact active alias and the destination is in that session's permitted host-address set;
 - forward filter at priority `-10` enforces exact TUN, physical-interface, source-alias, and destination-alias pairs;
-- postrouting filter at priority `-10` drops packets leaving `phoneN` unless their destination is an active alias owned by that TUN; and
+- postrouting filter at priority `-10` drops packets leaving `phoneN` unless their destination is an active alias owned by that TUN;
+- guard filter in the forward hook at priority `-11`, filled only while the selected interface forwards because of Routedroid alone, drops IPv4 from that interface to anything but a `phone*` interface or itself; and
 - output validation at priority `-10` allows host-originated traffic into `phoneN` only for an active destination alias and then drops every other `oif phoneN` packet.
 
 Forward rules are directional:
@@ -448,14 +449,13 @@ Routedroid first attempts to enable forwarding only on `phoneN` and selected phy
 ```text
 net.ipv4.conf.phoneN.forwarding=1
 net.ipv4.conf.<interface>.forwarding=1
-net.ipv4.conf.<interface>.proxy_arp=1
 ```
 
 Phase 0 verifies whether per-interface forwarding is sufficient on supported kernels. If a supported environment requires global `net.ipv4.ip_forward=1`, global forwarding becomes an explicit operator-managed prerequisite rather than a value toggled casually by Routedroid. Deny-safe nftables rules are installed before any forwarding setting is enabled, so unrelated paths do not become permitted.
 
 Strict reverse-path filtering is evaluated per interface. Linux effective behavior may combine `conf/all/rp_filter` with per-interface settings, so doctor records `all`, `default`, `phoneN`, and every selected physical value. It is changed only when an integration test proves that valid policy-routed traffic is being dropped. Loose mode is preferred on only the required interfaces; a global change is an explicit operator prerequisite.
 
-The host state manager stores baseline values and active references. It never writes broad settings such as `conf.all.proxy_arp`. Crash recovery reconciles only resources marked with Routedroid-owned names or metadata.
+The host state manager stores baseline values and active references. The last reference to go restores the baseline unless global forwarding was turned on meanwhile (every interface then forwards for someone else's sake) or the record is from an earlier boot. It never writes broad settings such as `conf.all.forwarding`. Crash recovery reconciles only resources marked with Routedroid-owned names or metadata.
 
 ## 13. Multiple Devices
 

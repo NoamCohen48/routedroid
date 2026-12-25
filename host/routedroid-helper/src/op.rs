@@ -29,6 +29,9 @@ pub enum Op {
     NftTable { tun: IfName },
     /// A shared, reference-counted sysctl claim (see `claims`).
     Sysctl { ifname: IfName, leaf: Leaf },
+    /// A proxy ARP entry: the host answers for the phone's address, and for
+    /// no other, on the LAN.
+    Proxy { phone_ip: Ipv4Addr, lan_if: IfName },
     /// The phone's own routing table and the rule that selects it (see
     /// [`Egress`](crate::kernel::Egress)); the table is the phone's address
     /// as a number, so the address reservation makes it the session's alone.
@@ -60,6 +63,7 @@ impl Op {
             Op::Sysctl { ifname, leaf } => {
                 format!("sysctl:{}", SysctlKey::new(ifname.clone(), *leaf))
             }
+            Op::Proxy { phone_ip, lan_if } => format!("proxy:{phone_ip}@{lan_if}"),
             Op::Egress {
                 phone_ip, lan_if, ..
             } => format!("egress:{phone_ip}@{lan_if}"),
@@ -100,6 +104,8 @@ pub fn nft_table_name(tun: &IfName) -> String {
 #[serde(rename_all = "snake_case")]
 pub enum Leaf {
     Forwarding,
+    /// Written by releases before [`Op::Proxy`]; kept so that their journals
+    /// and claims can still be undone.
     ProxyArp,
 }
 

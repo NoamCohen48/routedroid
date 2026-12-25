@@ -22,9 +22,10 @@ LAN host ── LAN ── eno1 (proxy ARP) ── phone0 (TUN) ── adb ─�
    address, and then:
    - creates the TUN device (`phone0`);
    - adds a `/32` route to the phone's address through it;
-   - turns on proxy ARP and forwarding on the LAN interface, so the LAN finds the phone's
-     address at the PC;
-   - adds an nftables table that limits the phone to its address and its LAN;
+   - answers ARP for the phone's address, and no other, on the LAN interface, so the LAN
+     finds the phone at the PC, and turns on forwarding there;
+   - adds an nftables table that limits the phone to its address and its LAN, and keeps the
+     LAN from using that forwarding to reach anything but phones;
    - adds a routing rule and table so the phone's traffic leaves through that LAN.
 2. **The daemon reaches the phone.** It sets up `adb reverse` to a port on the PC's
    loopback, writes a one-time secret to the app over adb, and launches it.
@@ -44,6 +45,13 @@ When the phone goes away, the daemon keeps the helper's session: the address, le
 routes stay, and the connection is `reconnecting`. When adb sees the phone again, the daemon
 runs steps 2 to 4 again, and the phone is back with the same address.
 
+## When the PC's network changes
+
+The helper watches the LAN interface. If its address is dropped and re-added, or the cable is
+replugged, the helper puts back what the kernel removed and the connection goes on. If the PC
+gets a different address there for more than 10 seconds, or the interface goes down, the
+helper ends the session and says why.
+
 ## Crashes
 
 Each change the helper makes is written to a journal on disk before it is made. If a helper
@@ -51,9 +59,9 @@ instance dies, even by SIGKILL, systemd runs `routedroid-helper cleanup`, which 
 journal and undoes what was done. If the daemon dies, its socket to the helper closes, and the
 helper undoes everything and exits.
 
-Undo removes only objects tagged with that session's id. A shared setting such as
-`forwarding` or `proxy_arp` is restored only when the last phone on that interface leaves,
-and only if nobody changed it meanwhile.
+Undo removes only objects tagged with that session's id. The LAN
+interface's `forwarding` is switched back only when the last phone on it leaves, and only if
+nothing else turned on forwarding for the whole PC meanwhile.
 
 ## Further reading
 

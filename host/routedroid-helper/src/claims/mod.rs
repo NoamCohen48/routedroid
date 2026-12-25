@@ -1,8 +1,8 @@
 //! Reference-counted sysctl ownership shared by every helper instance. A LAN
-//! interface's `proxy_arp`/`forwarding` may serve several phones at once:
-//! the first session records the baseline and sets the value, later ones
-//! only join, and the last one out restores the baseline, but only if the
-//! kernel still shows the value Routedroid wrote.
+//! interface's `forwarding` may serve several phones at once: the first
+//! session records the baseline and sets the value, later ones only join,
+//! and the last one out restores the baseline, but only if the value is
+//! still Routedroid's (see [`Claim::is_ours`]).
 //!
 //! One JSON file per key, every update under the directory lock, each write
 //! atomic. The claim is written before the sysctl, so a crash in between
@@ -14,11 +14,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use routedroid_helper_ipc::IfName;
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::kernel::Kernel;
-use crate::op::SysctlKey;
+use crate::op::{Leaf, SysctlKey};
 use crate::session_id::SessionId;
 use crate::storage;
 
@@ -31,7 +32,31 @@ struct Claim {
     key: SysctlKey,
     /// The value before Routedroid touched the key.
     baseline: String,
+    /// Whether the host as a whole forwarded then.
+    #[serde(default)]
+    forwarded: bool,
+    /// The boot it was claimed in; "" in claims from before this was recorded.
+    #[serde(default)]
+    boot: String,
     holders: BTreeSet<SessionId>,
+}
+
+impl Claim {
+    /// Sysctls start over with every boot, so an older claim says nothing.
+    fn is_current(&self, kernel: &impl Kernel) -> Result<bool> {
+        Ok(self.boot == kernel.boot_id()?)
+    }
+
+    /// Whether the key reads [`ENABLED`] because of Routedroid alone. The
+    /// value cannot tell: when something turns on forwarding for the whole
+    /// host (Docker, libvirt, an administrator), every interface reads "1"
+    /// too, and from then on needs it. One interface's own setting changed
+    /// from "1" to "1" leaves no trace, and still counts as Routedroid's.
+    fn is_ours(&self, kernel: &impl Kernel) -> Result<bool> {
+        let taken_over =
+            self.key.leaf == Leaf::Forwarding && !self.forwarded && kernel.forwards()?;
+        Ok(self.is_current(kernel)? && self.baseline != ENABLED && !taken_over)
+    }
 }
 
 pub struct Claims {
@@ -47,7 +72,11 @@ impl Claims {
     pub fn acquire(&self, kernel: &impl Kernel, session: SessionId, key: &SysctlKey) -> Result<()> {
         let _lock = storage::lock(&self.dir)?;
         let path = self.path(key);
-        let mut claim = match read(&path)? {
+        let current = match read(&path)? {
+            Some(claim) if claim.is_current(kernel)? => Some(claim),
+            _ => None,
+        };
+        let mut claim = match current {
             Some(claim) => claim,
             None => {
                 let baseline = kernel
@@ -56,6 +85,8 @@ impl Claims {
                 Claim {
                     key: key.clone(),
                     baseline,
+                    forwarded: kernel.forwards()?,
+                    boot: kernel.boot_id()?,
                     holders: BTreeSet::new(),
                 }
             }
@@ -77,6 +108,17 @@ impl Claims {
         };
         claim.holders.remove(&session);
         settle(kernel, &path, &claim)
+    }
+
+    /// Whether `ifname` forwards (or will, once claimed) only because of
+    /// Routedroid, so that nobody else is served by it.
+    pub fn forwarding_is_ours(&self, kernel: &impl Kernel, ifname: &IfName) -> Result<bool> {
+        let key = SysctlKey::new(ifname.clone(), Leaf::Forwarding);
+        let _lock = storage::lock(&self.dir)?;
+        match read(&self.path(&key))? {
+            Some(claim) if claim.is_current(kernel)? => claim.is_ours(kernel),
+            _ => Ok(kernel.sysctl_read(&key)?.as_deref() != Some(ENABLED)),
+        }
     }
 
     #[cfg(test)]
@@ -159,10 +201,9 @@ fn settle(kernel: &impl Kernel, path: &Path, claim: &Claim) -> Result<()> {
     if !claim.holders.is_empty() {
         return write(path, claim);
     }
-    match kernel.sysctl_read(&claim.key)? {
-        Some(current) if current == ENABLED => kernel.sysctl_write(&claim.key, &claim.baseline)?,
-        // The interface is gone, or someone else changed the value: not ours to touch.
-        Some(_) | None => {}
+    // Otherwise the interface is gone, or the value someone else's: not ours to touch.
+    if kernel.sysctl_read(&claim.key)?.as_deref() == Some(ENABLED) && claim.is_ours(kernel)? {
+        kernel.sysctl_write(&claim.key, &claim.baseline)?;
     }
     fs::remove_file(path).with_context(|| format!("remove {}", path.display()))?;
     storage::fsync_dir(path.parent().unwrap_or(Path::new(".")))

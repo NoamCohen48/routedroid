@@ -14,6 +14,32 @@ use super::{netlink, route, rule};
 use crate::kernel::{Egress, ROUTE_PROTOCOL, Route};
 
 pub fn add(egress: &Egress, lan_index: u32) -> Result<()> {
+    for message in routes(egress, lan_index) {
+        add_route(egress, message)?;
+    }
+    rule::add(&egress.rule())
+}
+
+/// Whether anything was missing.
+pub fn restore(egress: &Egress, lan_index: u32) -> Result<bool> {
+    let mut restored = false;
+    for message in routes(egress, lan_index) {
+        restored |= netlink::unless_exists(add_route(egress, message))?;
+    }
+    restored |= netlink::unless_exists(rule::add(&egress.rule()))?;
+    Ok(restored)
+}
+
+fn add_route(egress: &Egress, message: RouteMessage) -> Result<()> {
+    netlink::change(
+        RouteNetlinkMessage::NewRoute(message),
+        NLM_F_CREATE | NLM_F_EXCL,
+    )
+    .with_context(|| format!("add a route to table {}", egress.table))
+}
+
+/// The subnet first: the gateway's route needs it to resolve.
+fn routes(egress: &Egress, lan_index: u32) -> Vec<RouteMessage> {
     let subnet = message(egress, egress.lan_net, egress.prefix, |m| {
         m.header.scope = RouteScope::Link;
         m.attributes.push(RouteAttribute::Oif(lan_index));
@@ -30,14 +56,7 @@ pub fn add(egress: &Egress, lan_index: u32) -> Result<()> {
         m.header.kind = RouteType::Unreachable;
         m.attributes.push(RouteAttribute::Priority(u32::MAX));
     }));
-    for message in routes {
-        netlink::change(
-            RouteNetlinkMessage::NewRoute(message),
-            NLM_F_CREATE | NLM_F_EXCL,
-        )
-        .with_context(|| format!("add a route to table {}", egress.table))?;
-    }
-    rule::add(&egress.rule())
+    routes
 }
 
 pub fn delete(egress: &Egress) -> Result<()> {

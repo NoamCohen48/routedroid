@@ -30,16 +30,24 @@ pub fn apply<K: Kernel>(
             );
             Ok(())
         }
-        Op::NftTable { .. } => env.kernel.create_firewall(&plan.firewall()),
+        Op::NftTable { .. } => {
+            let firewall = plan.firewall();
+            env.kernel.create_firewall(&firewall)?;
+            let guard = env
+                .claims
+                .forwarding_is_ours(&env.kernel, &firewall.lan_if)?;
+            env.kernel.set_guard(&firewall, guard)
+        }
         Op::Sysctl { ifname, leaf } => {
             env.claims
                 .acquire(&env.kernel, session, &SysctlKey::new(ifname.clone(), *leaf))
         }
+        Op::Proxy { phone_ip, lan_if } => {
+            let lan = existing(&env.kernel, lan_if)?;
+            env.kernel.add_proxy(lan.index, *phone_ip)
+        }
         Op::Egress { lan_if, .. } => {
-            let lan = env
-                .kernel
-                .link(lan_if)?
-                .with_context(|| format!("{lan_if} is gone"))?;
+            let lan = existing(&env.kernel, lan_if)?;
             let egress = op.egress().expect("an egress op");
             env.kernel.add_egress(&egress, lan.index)
         }
@@ -102,6 +110,11 @@ pub fn undo<K: Kernel>(env: &Env<K>, session: SessionId, op: &Op) -> Result<()> 
             env.claims
                 .release(kernel, session, &SysctlKey::new(ifname.clone(), *leaf))
         }
+        // The entry went with its interface.
+        Op::Proxy { phone_ip, lan_if } => match kernel.link(lan_if)? {
+            Some(lan) => kernel.delete_proxy(lan.index, *phone_ip),
+            None => Ok(()),
+        },
         // Rule and routes are identified by table and protocol, both ours.
         Op::Egress { .. } => kernel.delete_egress(&op.egress().expect("an egress op")),
         Op::Route { dst, tun, src } => {
@@ -123,8 +136,14 @@ pub fn undo<K: Kernel>(env: &Env<K>, session: SessionId, op: &Op) -> Result<()> 
     }
 }
 
+fn existing(kernel: &impl Kernel, name: &IfName) -> Result<Link> {
+    kernel
+        .link(name)?
+        .with_context(|| format!("{name} is gone"))
+}
+
 /// `name`, if it exists and carries `session`'s tag.
-fn owned_link(kernel: &impl Kernel, name: &IfName, session: SessionId) -> Result<Option<Link>> {
+pub fn owned_link(kernel: &impl Kernel, name: &IfName, session: SessionId) -> Result<Option<Link>> {
     Ok(kernel
         .link(name)?
         .filter(|link| link.alias == Some(session.tag())))

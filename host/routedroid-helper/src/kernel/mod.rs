@@ -19,12 +19,12 @@ mod system;
 #[cfg(test)]
 pub mod fake;
 
-pub use system::{AsyncTun, System};
+pub use system::{AsyncTun, Monitor, System};
+
+pub use forward_drop::{ForwardDrop, HostFirewall};
 
 /// Routedroid's rtnetlink route protocol number (`proto 82` in `ip route`),
 /// outside the values iproute2 names in `rt_protos`.
-pub use forward_drop::{ForwardDrop, HostFirewall};
-
 pub const ROUTE_PROTOCOL: u8 = 82;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +140,15 @@ impl HostRoute {
     }
 }
 
+/// One IPv4 proxy ARP entry (`ip neigh show proxy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proxy {
+    pub index: u32,
+    pub addr: Ipv4Addr,
+    /// [`ROUTE_PROTOCOL`] on Routedroid's own.
+    pub protocol: u8,
+}
+
 /// What the session firewall is built from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Firewall {
@@ -184,8 +193,22 @@ pub trait Kernel: Send + Sync + 'static {
     /// Remove the rule and every route [`Egress::owns`]; absent ones are fine.
     fn delete_egress(&self, egress: &Egress) -> Result<()>;
 
-    /// Create `inet routedroid_<tun>` atomically; fails if the table exists.
+    /// Add whatever part of the egress is missing, replacing nothing;
+    /// whether anything was.
+    fn restore_egress(&self, egress: &Egress, lan_index: u32) -> Result<bool>;
+
+    fn proxies(&self) -> Result<Vec<Proxy>>;
+    /// Answer ARP for `addr` on `index`; fails if an entry exists.
+    fn add_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()>;
+    /// Remove Routedroid's own entry; an absent one is fine.
+    fn delete_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()>;
+
+    /// Create `inet routedroid_<tun>` atomically, its guard off; fails if
+    /// the table exists.
     fn create_firewall(&self, firewall: &Firewall) -> Result<()>;
+    /// While on, the LAN reaches only phones through this host: forwarding
+    /// that Routedroid turned on opens no other way.
+    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()>;
     fn nft_table(&self, name: &str) -> Result<Option<NftTable>>;
     /// Every `inet` table, by name.
     fn nft_tables(&self) -> Result<Vec<(String, NftTable)>>;
@@ -201,4 +224,8 @@ pub trait Kernel: Send + Sync + 'static {
     /// `None` when the interface does not exist (any more).
     fn sysctl_read(&self, key: &SysctlKey) -> Result<Option<String>>;
     fn sysctl_write(&self, key: &SysctlKey, value: &str) -> Result<()>;
+    /// Whether the host as a whole forwards IPv4 (`net.ipv4.ip_forward`).
+    fn forwards(&self) -> Result<bool>;
+    /// Unique to this boot; sysctls do not outlive it.
+    fn boot_id(&self) -> Result<String>;
 }

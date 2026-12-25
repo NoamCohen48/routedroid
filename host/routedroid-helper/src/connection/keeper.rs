@@ -14,7 +14,8 @@ use tokio::task::JoinHandle;
 #[derive(Debug)]
 pub enum Kept {
     Renewed(Lease),
-    /// Why the address is no longer the phone's.
+    /// Why the session cannot go on: the address is no longer the phone's,
+    /// or the host's (see `watcher`).
     Lost(String),
 }
 
@@ -28,19 +29,18 @@ pub fn report(lease: &routedroid_dhcp::Lease) -> Lease {
     }
 }
 
-/// Hold `ip` (with its lease, if `bound`) until lost; the last event is
-/// always `Lost`. Aborting the task stops holding.
+/// Hold `ip` (with its lease, if `bound`) until lost; the last event sent to
+/// `tx` is always `Lost`. Aborting the task stops holding.
 pub fn spawn(
     mut client: Client,
     mut bound: Option<Bound>,
     ip: Ipv4Addr,
-) -> (JoinHandle<()>, mpsc::Receiver<Kept>) {
-    let (tx, rx) = mpsc::channel(4);
-    let task = tokio::spawn(async move {
+    tx: mpsc::Sender<Kept>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
         let why = keep(&mut client, bound.as_mut(), ip, &tx).await;
         let _ = tx.send(Kept::Lost(why)).await;
-    });
-    (task, rx)
+    })
 }
 
 async fn keep(
