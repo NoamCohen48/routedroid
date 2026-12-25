@@ -9,7 +9,7 @@ use routedroid_helper_ipc::{Finding, Reply, Request};
 use super::helper::{self, request, unexpected};
 use crate::fault::{Fault, FaultExt, Kind, Result};
 
-/// Replaying journals waits for nothing remote, but RELEASEs and `nft` take a moment.
+/// Nothing remote is waited for, but RELEASEs and `nft` take a moment.
 const DOCTOR_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The changes made (none without `repair`), and what is (still) wrong.

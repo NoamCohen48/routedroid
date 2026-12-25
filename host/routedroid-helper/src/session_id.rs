@@ -1,6 +1,6 @@
 //! Session identity: a random 64-bit id, and the ownership tag every kernel
 //! object of the session carries (TUN `ifalias`, nft table `comment`), so
-//! undo and recovery touch only what this session created, never another
+//! undoing it touches only what this session created, never another
 //! session's object that happens to have the same name.
 
 use std::fmt;
@@ -28,6 +28,11 @@ impl SessionId {
     /// The tag written on the session's kernel objects.
     pub fn tag(self) -> String {
         format!("routedroid:{self}")
+    }
+
+    /// The session a kernel object's tag names, if it is one of ours.
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        tag.strip_prefix("routedroid:")?.parse().ok()
     }
 }
 
@@ -85,6 +90,8 @@ mod tests {
         assert_eq!("00abcdef01234567".parse::<SessionId>().unwrap(), id);
         assert_eq!(serde_json::to_string(&id).unwrap(), "\"00abcdef01234567\"");
         assert_eq!(id.tag(), "routedroid:00abcdef01234567");
+        assert_eq!(SessionId::from_tag(&id.tag()), Some(id));
+        assert_eq!(SessionId::from_tag("00abcdef01234567"), None);
     }
 
     #[test]

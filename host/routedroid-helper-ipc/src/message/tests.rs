@@ -12,13 +12,14 @@ fn wire_shape_is_stable() {
         phone_ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
         device: device(),
         tun: IfName::new("phone0").unwrap(),
+        exact_tun: false,
         mtu: 1400,
     };
     assert_eq!(
         serde_json::to_string(&start).unwrap(),
         concat!(
             r#"{"type":"start","lan_if":"eno1","phone_ip":"10.0.0.5","#,
-            r#""device":"caf60be925035877","tun":"phone0","mtu":1400}"#
+            r#""device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#
         )
     );
     assert_eq!(
@@ -59,7 +60,7 @@ fn wire_shape_is_stable() {
 
 #[test]
 fn a_leased_start_and_its_replies() {
-    let start = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"caf60be925035877","tun":"phone0","mtu":1400}"#;
+    let start = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     let Request::Start { phone_ip, .. } = serde_json::from_str(start).unwrap() else {
         panic!("not a start")
     };
@@ -92,14 +93,14 @@ fn a_leased_start_and_its_replies() {
 #[test]
 fn unknown_fields_and_bad_names_are_refused() {
     // A typo'd field is a precise error, not a silently ignored one.
-    let typo = r#"{"type":"start","lan_if":"eno1","phoneip":"10.0.0.5","device":"caf60be925035877","tun":"phone0","mtu":1400}"#;
+    let typo = r#"{"type":"start","lan_if":"eno1","phoneip":"10.0.0.5","device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     let error = serde_json::from_str::<Request>(typo)
         .unwrap_err()
         .to_string();
     assert!(error.contains("phoneip"), "{error}");
     let bad_tun = r#"{"type":"start","lan_if":"eno1","phone_ip":"10.0.0.5","device":"caf60be925035877","tun":"../x","mtu":1400}"#;
     assert!(serde_json::from_str::<Request>(bad_tun).is_err());
-    let bad_device = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"emulator-5554","tun":"phone0","mtu":1400}"#;
+    let bad_device = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"emulator-5554","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     assert!(serde_json::from_str::<Request>(bad_device).is_err());
 }
 
@@ -111,7 +112,7 @@ fn inspection_and_repair() {
     );
     let finding = Finding {
         subject: "link phone0".into(),
-        problem: "tagged for a session with no journal".into(),
+        problem: "session 00000000000000aa is over".into(),
         warning: false,
         repair: vec!["delete link phone0".into()],
     };
@@ -124,7 +125,7 @@ fn inspection_and_repair() {
         wire,
         concat!(
             r#"{"type":"repaired","done":["delete link phone0"],"remaining":[{"subject":"link phone0","#,
-            r#""problem":"tagged for a session with no journal","warning":false,"#,
+            r#""problem":"session 00000000000000aa is over","warning":false,"#,
             r#""repair":["delete link phone0"]}]}"#
         )
     );

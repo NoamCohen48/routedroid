@@ -13,6 +13,7 @@ use tracing::{debug, warn};
 
 use super::keeper::Kept;
 use crate::env::Env;
+use crate::forwarding::Baseline;
 use crate::kernel::{Monitor, System};
 use crate::plan::Plan;
 use crate::session::{Health, repair};
@@ -32,10 +33,15 @@ pub struct Watcher {
 
 impl Watcher {
     /// Looks once at once: something may have changed since the plan.
-    pub fn spawn(env: Arc<Env<System>>, plan: Plan, lost: mpsc::Sender<Kept>) -> Self {
+    pub fn spawn(
+        env: Arc<Env<System>>,
+        plan: Plan,
+        lan_forwarding: Baseline,
+        lost: mpsc::Sender<Kept>,
+    ) -> Self {
         let (stop, mut stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
-            if let Err(why) = watch(env, plan, &mut stopped).await {
+            if let Err(why) = watch(env, plan, lan_forwarding, &mut stopped).await {
                 let _ = lost.send(Kept::Lost(why)).await;
             }
         });
@@ -56,6 +62,7 @@ impl Watcher {
 async fn watch(
     env: Arc<Env<System>>,
     plan: Plan,
+    lan_forwarding: Baseline,
     stopped: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let monitor = Monitor::open().map_err(|e| format!("watch the network: {e}"))?;
@@ -63,10 +70,10 @@ async fn watch(
     let mut moved_since = None;
     let mut last_error = String::new();
     loop {
-        let (env, plan) = (Arc::clone(&env), plan.clone());
+        let (env, plan, was) = (Arc::clone(&env), plan.clone(), lan_forwarding.clone());
         // Never dropped half-way: it runs to its end even when stopping.
         let (health, now) = spawn_blocking(move || {
-            let health = repair(&env, &plan, &mut guard);
+            let health = repair(&env.kernel, &plan, &was, &mut guard);
             (health, guard)
         })
         .await

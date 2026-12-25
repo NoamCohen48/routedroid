@@ -40,21 +40,22 @@ impl Client {
                 continue;
             };
             match self.request(xid, &offer, deadline).await? {
-                Outcome::Bound(bound) => match self.check(&bound, how.probe).await? {
-                    None => {
+                Outcome::Bound(bound) => {
+                    self.unchecked = Some(bound.lease.clone());
+                    let problem = self.check(&bound, how.probe).await?;
+                    self.unchecked = None;
+                    let Some(why) = problem else {
                         self.link.answer_for(Some(bound.lease.address));
                         return Ok(Outcome::Bound(bound));
+                    };
+                    warn!(address = %bound.lease.address, why, "lease unusable");
+                    self.decline(&bound).await?;
+                    declined += 1;
+                    if declined == MAX_DECLINES {
+                        bail!("declined {declined} leases in a row; the last: {why}");
                     }
-                    Some(why) => {
-                        warn!(address = %bound.lease.address, why, "lease unusable");
-                        self.decline(&bound).await?;
-                        declined += 1;
-                        if declined == MAX_DECLINES {
-                            bail!("declined {declined} leases in a row; the last: {why}");
-                        }
-                        self.pause(DECLINE_PAUSE, deadline).await?;
-                    }
-                },
+                    self.pause(DECLINE_PAUSE, deadline).await?;
+                }
                 Outcome::Nak(m) => {
                     warn!(message = %m, "NAK in REQUESTING; backing off and restarting");
                     attempt += 1;

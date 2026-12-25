@@ -13,6 +13,6 @@ pub struct Finding {
     /// something Routedroid left wrong.
     pub warning: bool,
     /// Every change `Repair` would make for it, in order; empty when it
-    /// takes a person (an unreadable journal, the host's own firewall).
+    /// takes a person (an unreadable record, the host's own firewall).
     pub repair: Vec<String>,
 }

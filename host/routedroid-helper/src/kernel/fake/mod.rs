@@ -1,5 +1,5 @@
 //! An in-memory [`Kernel`] for unit tests. It keeps the semantics the helper
-//! relies on: TUN names are exclusive, a TUN's routes and sysctls vanish
+//! relies on: TUN names are exclusive, a TUN's routes and forwarding vanish
 //! with its fd, routes are never replaced, tables are never merged, and any
 //! call can be made to fail.
 
@@ -12,9 +12,8 @@ use routedroid_helper_ipc::IfName;
 
 use super::{
     Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, LinkKind, NftTable, Proxy,
-    ROUTE_PROTOCOL, Route, Rule,
+    ROUTE_PROTOCOL, Route, Rule, table_name,
 };
-use crate::op::{SysctlKey, nft_table_name};
 
 mod routing;
 mod state;
@@ -45,13 +44,13 @@ impl Fake {
     /// Everything observable, for before/after comparisons.
     pub fn snapshot(&self) -> String {
         let s = self.lock();
-        let sysctls: Vec<_> = s
-            .sysctls
+        let forwarding: Vec<_> = s
+            .forwarding
             .iter()
             .filter(|(_, value)| *value != "0")
             .collect();
         format!(
-            "links={:?}\nroutes={:?}\nrules={:?}\nproxies={:?}\ntables={:?}\nsysctls={sysctls:?}",
+            "links={:?}\nroutes={:?}\nrules={:?}\nproxies={:?}\ntables={:?}\nforwarding={forwarding:?}",
             s.links, s.routes, s.rules, s.proxies, s.tables
         )
     }
@@ -111,25 +110,16 @@ impl Kernel for Fake {
         })
     }
 
-    fn delete_link(&self, index: u32) -> Result<()> {
-        self.call("delete_link")?.remove_link(index);
-        Ok(())
-    }
-
     fn add_route(&self, route: &HostRoute) -> Result<()> {
         self.call("add_route")?.add_route(route)
-    }
-
-    fn delete_route(&self, route: &HostRoute) -> Result<()> {
-        self.call("delete_route")?.delete_route(route)
     }
 
     fn add_egress(&self, egress: &Egress, lan_index: u32) -> Result<()> {
         self.call("add_egress")?.add_egress(egress, lan_index)
     }
 
-    fn delete_egress(&self, egress: &Egress) -> Result<()> {
-        self.call("delete_egress")?.delete_egress(egress);
+    fn delete_egress(&self, phone_ip: Ipv4Addr) -> Result<()> {
+        self.call("delete_egress")?.delete_egress(phone_ip);
         Ok(())
     }
 
@@ -172,7 +162,7 @@ impl Kernel for Fake {
 
     fn create_firewall(&self, firewall: &Firewall) -> Result<()> {
         let mut state = self.call("create_firewall")?;
-        let name = nft_table_name(&firewall.tun);
+        let name = table_name(&firewall.tun);
         if state.tables.contains_key(&name) {
             bail!("create table inet {name}: EEXIST");
         }
@@ -187,7 +177,7 @@ impl Kernel for Fake {
 
     fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()> {
         let mut state = self.call("set_guard")?;
-        let name = nft_table_name(&firewall.tun);
+        let name = table_name(&firewall.tun);
         if !state.tables.contains_key(&name) {
             bail!("flush chain inet {name} guard: ENOENT");
         }
@@ -235,18 +225,13 @@ impl Kernel for Fake {
         Ok(())
     }
 
-    fn sysctl_read(&self, key: &SysctlKey) -> Result<Option<String>> {
-        let state = self.call("sysctl_read")?;
-        if !state.links.contains_key(key.ifname.as_str()) {
+    fn forwarding(&self, ifname: &IfName) -> Result<Option<String>> {
+        let state = self.call("forwarding")?;
+        if !state.links.contains_key(ifname.as_str()) {
             return Ok(None);
         }
-        Ok(Some(
-            state
-                .sysctls
-                .get(key)
-                .cloned()
-                .unwrap_or_else(|| "0".into()),
-        ))
+        let value = state.forwarding.get(ifname.as_str()).cloned();
+        Ok(Some(value.unwrap_or_else(|| "0".into())))
     }
 
     fn release_lease(&self, lease: &Held) -> Result<()> {
@@ -254,20 +239,18 @@ impl Kernel for Fake {
         Ok(())
     }
 
-    fn sysctl_write(&self, key: &SysctlKey, value: &str) -> Result<()> {
-        let mut state = self.call("sysctl_write")?;
-        if !state.links.contains_key(key.ifname.as_str()) {
-            bail!("write {key}: ENOENT");
+    fn set_forwarding(&self, ifname: &IfName, value: &str) -> Result<()> {
+        let mut state = self.call("set_forwarding")?;
+        if !state.links.contains_key(ifname.as_str()) {
+            bail!("write {ifname}'s forwarding: ENOENT");
         }
-        state.sysctls.insert(key.clone(), value.to_owned());
+        state
+            .forwarding
+            .insert(ifname.to_string(), value.to_owned());
         Ok(())
     }
 
     fn forwards(&self) -> Result<bool> {
         Ok(self.call("forwards")?.forwards)
-    }
-
-    fn boot_id(&self) -> Result<String> {
-        Ok(format!("boot-{}", self.call("boot_id")?.boots))
     }
 }

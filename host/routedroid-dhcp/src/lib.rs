@@ -1,7 +1,7 @@
 //! Routedroid's DHCP alias client: an ADDITIONAL lease on a physical
 //! interface for a phone identity (option 61), over a raw `AF_PACKET`
 //! socket, never assigned to the interface and never touching the PC's own
-//! lease (architecture §6). The helper leases phone addresses through it;
+//! lease. The helper leases phone addresses through it;
 //! the `routedroid-dhcp` binary drives it by hand for lab work.
 //!
 //! - [`Client`]: one identity on one interface; acquire, maintain, release.

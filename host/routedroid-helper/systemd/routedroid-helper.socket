@@ -15,7 +15,10 @@ SocketGroup=root
 DirectoryMode=0755
 RemoveOnStop=yes
 Accept=yes
-MaxConnections=16
+MaxConnections=64
+# Per user, so that no user can take every slot from the others (systemd 256
+# and later count Unix sockets this way; earlier ones ignore it here).
+MaxConnectionsPerSource=16
 
 [Install]
 WantedBy=sockets.target

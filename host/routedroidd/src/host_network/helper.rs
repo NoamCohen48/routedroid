@@ -29,6 +29,11 @@ pub async fn connect(socket: &Path) -> Result<SeqPacket> {
 /// Send `request` and wait for its reply, skipping packets.
 pub async fn request(conn: &SeqPacket, request: &Request) -> anyhow::Result<Reply> {
     conn.send_control(request).await.context("send to helper")?;
+    next_reply(conn).await
+}
+
+/// The next reply, skipping packets.
+pub async fn next_reply(conn: &SeqPacket) -> anyhow::Result<Reply> {
     let mut buf = vec![0u8; MAX_DATAGRAM];
     loop {
         let Some(datagram) = conn.recv(&mut buf).await.context("recv from helper")? else {

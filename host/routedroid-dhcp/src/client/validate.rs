@@ -1,4 +1,4 @@
-//! Strict acceptance of a server reply (architecture §6.1): XID, BOOTREPLY,
+//! Strict acceptance of a server reply: XID, BOOTREPLY,
 //! our hardware address, our client identity, and a wanted message type.
 //! The `chaddr` is the host's own MAC, shared with the PC's own DHCP
 //! client, so an echoed option 61 is what tells our replies from its.

@@ -1,8 +1,7 @@
 #!/bin/sh
 # deb: remove | upgrade NEW-VERSION | deconfigure ... | failed-upgrade ...;
-# rpm: 0 on erase, 1 on upgrade. Only a removal ends the sessions: replay
-# every journal and repair what Routedroid provably left, while the helper
-# binary is still here.
+# rpm: 0 on erase, 1 on upgrade. Only a removal ends the sessions: what
+# Routedroid provably left is undone while the helper binary is still here.
 case "$1" in
     remove | 0) ;;
     *) exit 0 ;;
@@ -14,7 +13,7 @@ if [ -d /run/systemd/system ]; then
 fi
 helper=/usr/libexec/routedroid/routedroid-helper
 if ! "$helper" cleanup || ! "$helper" doctor --repair; then
-    echo "warning: something could not be undone; see above (state kept in /var/lib/routedroid)" >&2
+    echo "warning: something could not be undone; see above (a reboot clears it)" >&2
 fi
 echo "a running daemon keeps going until: systemctl --user disable --now routedroid"
 exit 0

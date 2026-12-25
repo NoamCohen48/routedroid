@@ -1,5 +1,5 @@
 //! IPC between routedroidd (the controller) and the privileged helper
-//! (architecture §5.3). Both binaries build on this crate, so the wire is
+//!. Both binaries build on this crate, so the wire is
 //! defined once: one SOCK_SEQPACKET connection per phone, a mandatory
 //! `Hello` version exchange, then typed control messages and raw IPv4
 //! packets (`Datagram`).
@@ -22,7 +22,7 @@ pub use seqpacket::{Activated, Activation, Listener, SeqPacket};
 
 /// Bumped on any incompatible change to [`Request`], [`Reply`] or the
 /// datagram layout. The helper refuses a controller that says otherwise.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Every TUN the helper creates is named with this prefix; it refuses others.
 pub const TUN_PREFIX: &str = "phone";

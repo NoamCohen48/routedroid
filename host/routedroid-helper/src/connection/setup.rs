@@ -61,6 +61,7 @@ pub async fn setup(
                     phone_ip,
                     device,
                     tun,
+                    exact_tun,
                     mtu,
                 })),
             ) => {
@@ -69,6 +70,7 @@ pub async fn setup(
                     phone_ip,
                     device,
                     tun,
+                    exact_tun,
                     mtu,
                 }));
             }

@@ -83,7 +83,12 @@ pub async fn run(client: Client, args: StartArgs, json: bool) -> Result<i32> {
             None => "leasing an address by DHCP".into(),
         };
         let phone = label(&serial, name.as_deref());
-        println!("started {phone} on {lan_if}, {address} (TUN {tun})");
+        // One we were not told to use may still give way to another user's.
+        let tun = match &args.tun {
+            Some(_) => format!(" (TUN {tun})"),
+            None => String::new(),
+        };
+        println!("started {phone} on {lan_if}, {address}{tun}");
     }
     if args.remember || args.name.is_some() {
         let phone = remember(

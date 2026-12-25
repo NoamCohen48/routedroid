@@ -1,4 +1,4 @@
-//! One builder per row of the architecture §6.1 packet table. The caller
+//! One builder per row of the packet table in `.docs/architecture.md` (DHCP). The caller
 //! picks the frame's addresses (broadcast or unicast); these fix the BOOTP
 //! fields and options.
 

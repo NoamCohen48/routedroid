@@ -3,7 +3,7 @@
 //! any duplicate the relay holds). `IFF_TUN_EXCL` makes creation fail with
 //! EBUSY when the name exists, instead of attaching to someone else's TUN.
 //!
-//! Packet semantics (architecture §8.5): every write is one whole packet; a
+//! Packet semantics: every write is one whole packet; a
 //! short write ends the packet path; a call that moved zero bytes because of
 //! EINTR/EAGAIN is retried.
 

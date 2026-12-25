@@ -77,7 +77,7 @@ json() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d[sy
 in_range() { python3 -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if ipaddress.ip_address(sys.argv[2])<=a<=ipaddress.ip_address(sys.argv[3]) else 1)' "$1" "$2" "$3"; }
 host_v4_addrs() { ip -n "$NS_HOST" -4 -o addr show dev "$1" | awk '{print $4}' | sort | tr '\n' ' '; }
 # cid <serial> <iface>: the client-id, derived independently of the Rust code
-# (architecture §6): routedroid:<8 bytes of SHA-256 of the serial>:<MAC>.
+#: routedroid:<8 bytes of SHA-256 of the serial>:<MAC>.
 cid() {
     local mac; mac=$(ip -n "$NS_HOST" -o link show dev "$2" | grep -o 'link/ether [0-9a-f:]*' | cut -d' ' -f2)
     python3 -c 'import hashlib,sys; h=hashlib.sha256(b"routedroid device id v1\0"+sys.argv[1].encode()).hexdigest()[:16]; print("routedroid:%s:%s" % (h, sys.argv[2].replace(":","")))' "$1" "$mac"

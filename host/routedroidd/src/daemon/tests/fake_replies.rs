@@ -26,7 +26,7 @@ pub fn interfaces() -> Vec<Interface> {
 pub fn leftover() -> Finding {
     Finding {
         subject: "nft table inet routedroid_phone9".into(),
-        problem: "tagged for session 00000000000000aa, which has no journal".into(),
+        problem: "session 00000000000000aa is over".into(),
         warning: false,
         repair: vec!["delete table inet routedroid_phone9".into()],
     }

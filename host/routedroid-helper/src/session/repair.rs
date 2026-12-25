@@ -1,14 +1,13 @@
 //! The host network moves under a session: an address is renewed, a cable
 //! replugged, forwarding taken over. The kernel then drops routes and proxy
 //! ARP entries that depended on it. [`repair`] puts back exactly what the
-//! journal already records, so undo needs to know nothing new.
+//! session made, so undo needs to know nothing new.
 
 use anyhow::Result;
 use tracing::info;
 
-use super::step::owned_link;
-use crate::env::Env;
-use crate::kernel::{HostRoute, Kernel};
+use crate::forwarding::Baseline;
+use crate::kernel::{HostRoute, Kernel, Link};
 use crate::plan::Plan;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,11 +20,15 @@ pub enum Health {
 }
 
 /// Idempotent. `guard` is what the firewall's guard was last set to.
-pub fn repair<K: Kernel>(env: &Env<K>, plan: &Plan, guard: &mut Option<bool>) -> Result<Health> {
-    let kernel = &env.kernel;
+pub fn repair(
+    kernel: &impl Kernel,
+    plan: &Plan,
+    lan_forwarding: &Baseline,
+    guard: &mut Option<bool>,
+) -> Result<Health> {
     let request = plan.request();
     let (lan_if, phone_ip) = (&request.lan_if, request.phone_ip);
-    let wanted = env.claims.forwarding_is_ours(kernel, lan_if)?;
+    let wanted = lan_forwarding.is_ours(kernel)?;
     if *guard != Some(wanted) {
         kernel.set_guard(&plan.firewall(), wanted)?;
         *guard = Some(wanted);
@@ -57,7 +60,8 @@ pub fn repair<K: Kernel>(env: &Env<K>, plan: &Plan, guard: &mut Option<bool>) ->
             )),
         });
     }
-    if let Some(tun) = owned_link(kernel, &request.tun, plan.session())? {
+    let ours = |link: &Link| link.alias == Some(plan.session().tag());
+    if let Some(tun) = kernel.link(&request.tun)?.filter(ours) {
         let route = HostRoute {
             dst: phone_ip,
             oif: tun.index,

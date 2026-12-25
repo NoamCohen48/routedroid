@@ -92,7 +92,7 @@ fn a_table_or_rule_already_in_use_is_refused() {
     };
     let refusal = plan_for(None, &by_source).unwrap_err().to_string();
     assert!(refusal.contains("from 10.0.0.5"), "{refusal}");
-    // Routedroid's own are a session's: the journal decides about those.
+    // Routedroid's own are a session's: the sweep decides about those.
     let ours = Facts {
         rules: vec![Rule {
             protocol: ROUTE_PROTOCOL,

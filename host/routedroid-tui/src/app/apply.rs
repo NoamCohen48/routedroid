@@ -36,14 +36,10 @@ impl App {
                 self.interfaces = interfaces;
                 vec![]
             }
-            Incoming::Started {
-                serial,
-                lan_if,
-                tun,
-            } => {
+            Incoming::Started { serial, lan_if } => {
                 self.last_end.remove(&serial);
                 self.rates.remove(&serial);
-                self.info(format!("{serial}: start accepted on {lan_if} (TUN {tun})"));
+                self.info(format!("{serial}: start accepted on {lan_if}"));
                 vec![]
             }
             Incoming::Remembered { label, auto } => {

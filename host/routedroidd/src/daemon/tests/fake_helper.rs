@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use routedroid_helper_ipc::{
-    Datagram, ErrorCode, Listener, MAX_DATAGRAM, Reply, Request, SeqPacket, VERSION,
+    Datagram, ErrorCode, IfName, Listener, MAX_DATAGRAM, Reply, Request, SeqPacket, VERSION,
 };
 use tokio::sync::Notify;
 
@@ -22,6 +22,10 @@ pub struct FakeHelper {
     /// Every control request, in arrival order.
     pub seen: Arc<Mutex<Vec<Request>>>,
     pub refuse: Arc<AtomicBool>,
+    /// Leave `Start` unanswered, as while leasing.
+    pub stall: Arc<AtomicBool>,
+    /// Another user has every TUN name; only `phone7` is free.
+    pub names_taken: Arc<AtomicBool>,
     /// Renew the started session's lease (to expire at 2000), then end it.
     pub kick: Arc<Notify>,
 }
@@ -34,6 +38,8 @@ impl FakeHelper {
             socket,
             seen: Arc::default(),
             refuse: Arc::default(),
+            stall: Arc::default(),
+            names_taken: Arc::default(),
             kick: Arc::default(),
         };
         let serving = helper.clone();
@@ -84,8 +90,17 @@ impl FakeHelper {
                     },
                     true,
                 ),
-                Request::Start { tun, phone_ip, .. } => {
+                Request::Start { .. } if self.stall.load(Ordering::SeqCst) => continue,
+                Request::Start {
+                    mut tun,
+                    phone_ip,
+                    exact_tun,
+                    ..
+                } => {
                     started = true;
+                    if self.names_taken.load(Ordering::SeqCst) && !exact_tun {
+                        tun = IfName::new("phone7").unwrap();
+                    }
                     let started = Reply::Started {
                         session: "fake".into(),
                         tun,

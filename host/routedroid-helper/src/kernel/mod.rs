@@ -1,7 +1,7 @@
 //! Everything the helper asks of the kernel, as one trait: the production
 //! [`System`] speaks rtnetlink, `nft` and `/proc/sys`; tests use `Fake`.
 //! The trait is mechanism only. Which object belongs to which session, and
-//! what to refuse, is decided by the callers (`plan`, `session`, `claims`).
+//! what to refuse, is decided by the callers (`plan`, `session`, `leftover`).
 //!
 //! Every query returns `Result`: "cannot tell" is an error, never "absent".
 
@@ -10,8 +10,6 @@ use std::net::Ipv4Addr;
 use anyhow::Result;
 use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
-
-use crate::op::SysctlKey;
 
 mod forward_drop;
 mod system;
@@ -106,24 +104,20 @@ pub struct Egress {
 pub const EGRESS_PRIORITY: u32 = 1082;
 
 impl Egress {
-    /// The rule this egress installs.
-    pub fn rule(&self) -> Rule {
+    /// The rule that sends `phone_ip`'s traffic to its table, which is the
+    /// address as a number.
+    pub fn rule(phone_ip: Ipv4Addr) -> Rule {
         Rule {
             priority: EGRESS_PRIORITY,
-            table: self.table,
-            src: Some((self.phone_ip, 32)),
+            table: u32::from(phone_ip),
+            src: Some((phone_ip, 32)),
             protocol: ROUTE_PROTOCOL,
         }
-    }
-
-    /// Whether `route` is one of this egress's own.
-    pub fn owns(&self, route: &Route) -> bool {
-        route.table == self.table && route.protocol == ROUTE_PROTOCOL
     }
 }
 
 /// The session's `/32` towards the phone. Installed with [`ROUTE_PROTOCOL`];
-/// deletion matches destination, device, source and protocol exactly.
+/// it goes with the TUN.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostRoute {
     pub dst: Ipv4Addr,
@@ -160,6 +154,11 @@ pub struct Firewall {
     pub tag: String,
 }
 
+/// Per-session table, so sessions on one LAN interface never share rules.
+pub fn table_name(tun: &IfName) -> String {
+    format!("routedroid_{tun}")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NftTable {
     /// Unique for the network namespace's lifetime, unlike the name.
@@ -181,17 +180,16 @@ pub trait Kernel: Send + Sync + 'static {
 
     /// A new TUN (fails if the name exists), alias-tagged, with `mtu`, up.
     fn create_tun(&self, name: &IfName, alias: &str, mtu: u32) -> Result<Self::Tun>;
-    fn delete_link(&self, index: u32) -> Result<()>;
 
     /// Fails if any route for the destination already exists (no replace).
     fn add_route(&self, route: &HostRoute) -> Result<()>;
-    fn delete_route(&self, route: &HostRoute) -> Result<()>;
 
     /// The table's routes (via `lan_index`), then the rule; fails if the
     /// rule or any of the routes exists.
     fn add_egress(&self, egress: &Egress, lan_index: u32) -> Result<()>;
-    /// Remove the rule and every route [`Egress::owns`]; absent ones are fine.
-    fn delete_egress(&self, egress: &Egress) -> Result<()>;
+    /// Remove `phone_ip`'s rule and table, as far as they are Routedroid's;
+    /// absent ones are fine.
+    fn delete_egress(&self, phone_ip: Ipv4Addr) -> Result<()>;
 
     /// Add whatever part of the egress is missing, replacing nothing;
     /// whether anything was.
@@ -221,11 +219,10 @@ pub trait Kernel: Send + Sync + 'static {
     /// sends no reply, and one that never hears it lets the lease expire.
     fn release_lease(&self, lease: &Held) -> Result<()>;
 
-    /// `None` when the interface does not exist (any more).
-    fn sysctl_read(&self, key: &SysctlKey) -> Result<Option<String>>;
-    fn sysctl_write(&self, key: &SysctlKey, value: &str) -> Result<()>;
+    /// The interface's own IPv4 `forwarding`; `None` when it does not exist
+    /// (any more).
+    fn forwarding(&self, ifname: &IfName) -> Result<Option<String>>;
+    fn set_forwarding(&self, ifname: &IfName, value: &str) -> Result<()>;
     /// Whether the host as a whole forwards IPv4 (`net.ipv4.ip_forward`).
     fn forwards(&self) -> Result<bool>;
-    /// Unique to this boot; sysctls do not outlive it.
-    fn boot_id(&self) -> Result<String>;
 }

@@ -36,7 +36,6 @@ pub enum Incoming {
     Started {
         serial: String,
         lan_if: String,
-        tun: String,
     },
     /// The phone is remembered (or forgotten), as `label`.
     Remembered {

@@ -29,8 +29,9 @@ struct Cli {
     /// The phone's serial, which its DHCP identity is derived from.
     #[arg(long, default_value = "rig")]
     serial: String,
-    #[arg(long, default_value = "phone0")]
-    tun: IfName,
+    /// Any free one when absent.
+    #[arg(long)]
+    tun: Option<IfName>,
     #[arg(long, default_value_t = 1400)]
     mtu: u32,
     /// Seconds to keep the session up before stopping.
@@ -42,6 +43,9 @@ struct Cli {
     /// Address the bench echoes target (default: the host's LAN address).
     #[arg(long)]
     bench_target: Option<Ipv4Addr>,
+    /// Send Stop this many ms after Start, whether or not it is answered.
+    #[arg(long)]
+    stop_after: Option<u64>,
     /// SIGKILL self at: before_start | after_start | during_traffic | before_stop
     #[arg(long)]
     crash_at: Option<String>,
@@ -65,6 +69,7 @@ fn main() -> Result<()> {
         hold: Duration::from_secs(cli.hold),
         bench: cli.bench,
         bench_target: cli.bench_target,
+        stop_after: cli.stop_after.map(Duration::from_millis),
         crash_at: cli.crash_at,
         no_stop: cli.no_stop,
     };

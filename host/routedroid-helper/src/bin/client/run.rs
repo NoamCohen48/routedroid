@@ -17,12 +17,15 @@ pub struct ClientArgs {
     /// `None` leases one.
     pub phone_ip: Option<Ipv4Addr>,
     pub device: DeviceId,
-    pub tun: IfName,
+    /// `None` takes any free one.
+    pub tun: Option<IfName>,
     pub mtu: u32,
     pub hold: Duration,
     pub bench: u32,
     /// Echo target for `bench`; the host itself when unset.
     pub bench_target: Option<Ipv4Addr>,
+    /// Stop this long after asking to start, answered or not.
+    pub stop_after: Option<Duration>,
     pub crash_at: Option<String>,
     pub no_stop: bool,
 }
@@ -49,14 +52,20 @@ pub async fn run(socket: &Path, args: ClientArgs) -> Result<()> {
         bail!("no Pong");
     }
     args.crash("before_start");
+    let first = IfName::new("phone0")?;
     let start = Request::Start {
         lan_if: args.lan_if.clone(),
         phone_ip: args.phone_ip,
         device: args.device,
-        tun: args.tun.clone(),
+        tun: args.tun.clone().unwrap_or(first),
+        exact_tun: args.tun.is_some(),
         mtu: args.mtu,
     };
-    let (host_ip, phone_ip) = match link.request(&start).await? {
+    let patience = args.stop_after.unwrap_or(Duration::MAX);
+    let Ok(reply) = tokio::time::timeout(patience, link.request(&start)).await else {
+        return stop(&mut link).await;
+    };
+    let (host_ip, phone_ip) = match reply? {
         Reply::Started {
             session,
             tun,
@@ -94,6 +103,10 @@ pub async fn run(socket: &Path, args: ClientArgs) -> Result<()> {
         println!("DISCONNECTING without Stop");
         return Ok(());
     }
+    stop(&mut link).await
+}
+
+async fn stop(link: &mut Link) -> Result<()> {
     match link.request(&Request::Stop).await? {
         Reply::Stopped => {
             println!("STOPPED");

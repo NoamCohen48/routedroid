@@ -30,17 +30,8 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn delete_route(&mut self, route: &HostRoute) -> Result<()> {
-        let before = self.routes.len();
-        self.routes.retain(|r| !route.matches(r));
-        if self.routes.len() == before {
-            bail!("delete route {}/32: ESRCH", route.dst);
-        }
-        Ok(())
-    }
-
     pub(super) fn add_egress(&mut self, egress: &Egress, lan_index: u32) -> Result<()> {
-        if self.rules.contains(&egress.rule())
+        if self.rules.contains(&Egress::rule(egress.phone_ip))
             || self.routes.iter().any(|r| r.table == egress.table)
         {
             bail!("add egress table {}: EEXIST", egress.table);
@@ -66,16 +57,17 @@ impl State {
         }
         wanted.push(route(any, 0, None, None));
         wanted.retain(|r| !self.routes.contains(r));
-        let rule = (!self.rules.contains(&egress.rule())).then(|| egress.rule());
+        let rule = Some(Egress::rule(egress.phone_ip)).filter(|r| !self.rules.contains(r));
         let restored = !wanted.is_empty() || rule.is_some();
         self.routes.extend(wanted);
         self.rules.extend(rule);
         restored
     }
 
-    pub(super) fn delete_egress(&mut self, egress: &Egress) {
-        let rule = egress.rule();
+    pub(super) fn delete_egress(&mut self, phone_ip: Ipv4Addr) {
+        let rule = Egress::rule(phone_ip);
         self.rules.retain(|r| *r != rule);
-        self.routes.retain(|r| !egress.owns(r));
+        self.routes
+            .retain(|r| r.table != rule.table || r.protocol != ROUTE_PROTOCOL);
     }
 }

@@ -28,6 +28,15 @@ impl Client {
         Ok(())
     }
 
+    /// After a dropped [`Client::acquire`]: RELEASE what it was granted and
+    /// had not returned yet, if anything.
+    pub async fn abandon(&mut self) -> Result<()> {
+        match self.unchecked.take() {
+            Some(lease) => self.release(&lease).await,
+            None => Ok(()),
+        }
+    }
+
     /// DECLINE: the address is in use; the server should not offer it again.
     pub async fn decline(&mut self, bound: &Bound) -> Result<()> {
         let lease = &bound.lease;

@@ -22,7 +22,7 @@ object VpnBuilderConfig {
             // The tunnel ends at the PC, not at the phone's Wi-Fi or cellular network, and
             // costs nothing. No IPv6 address or route is added and allowFamily() is not
             // called, so the platform blocks IPv6 while the VPN is up: this is an IPv4 host.
-            // No allowBypass() either: architecture.md §7.
+            // No allowBypass() either: an app that left the VPN would not be on the LAN.
             builder.setUnderlyingNetworks(emptyArray())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
         } catch (e: IllegalArgumentException) {

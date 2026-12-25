@@ -13,10 +13,10 @@
 # Members of group `routedroid` can ask the helper for a TUN, a /32 route,
 # proxy ARP, forwarding and a DHCP lease on any interface and address
 # /etc/routedroid/helper.toml allows, and nothing else. A fresh install allows
-# nothing; edit the policy to enable. Uninstall replays every journal, removes
-# whatever else Routedroid provably left on the host (`doctor --repair`), then
-# binaries and units; it leaves the policy, /var/lib/routedroid and the group
-# unless --purge is given.
+# nothing; edit the policy to enable. Uninstall ends every session, undoes
+# whatever Routedroid provably left on the host (`doctor --repair`), then
+# removes binaries and units; it leaves the policy and the group unless
+# --purge is given.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 RELEASE=$HERE/target/release
@@ -48,15 +48,14 @@ if [[ ${1:-} == --uninstall ]]; then
     systemd disable --now "$UNIT.socket" 2>/dev/null || true
     # Waits for every instance, ExecStopPost cleanup included, to finish.
     systemd stop "$UNIT@*.service" 2>/dev/null || true
-    # The binary is about to go: replay anything an instance left behind first.
+    # The binary is about to go: undo anything an instance left behind first.
     CLEAN=1
     if [[ -x $LIBEXECDIR/routedroid-helper ]]; then
         "$LIBEXECDIR/routedroid-helper" cleanup || CLEAN=0
         "$LIBEXECDIR/routedroid-helper" doctor --repair || CLEAN=0
     fi
     if [[ $CLEAN -eq 0 ]]; then
-        echo "warning: something could not be undone; see above (state kept in /var/lib/routedroid)" >&2
-        PURGE=0
+        echo "warning: something could not be undone; see above (a reboot clears it)" >&2
     fi
     rm -f "$SYSTEM_UNITS/$UNIT.socket" "$SYSTEM_UNITS/$UNIT.service" "$SYSTEM_UNITS/$UNIT@.service"
     rm -f "$USER_UNITS/routedroid.service"
@@ -65,13 +64,15 @@ if [[ ${1:-} == --uninstall ]]; then
     for bin in "${CLIENTS[@]}"; do rm -f "$BINDIR/$bin"; done
     for file in "${COMPLETIONS[@]}"; do rm -f "${SHAREDIR:?}/$file"; done
     rm -f "$SHAREDIR"/man/man1/routedroid.1.gz "$SHAREDIR"/man/man1/routedroid-*.1.gz "$SHAREDIR"/man/man1/routedroidd.1.gz
-    rm -rf "$LIBEXECDIR" /run/routedroid
+    rm -rf "$LIBEXECDIR" /var/lib/routedroid # releases up to 0.1 kept state there
+    # What could not be undone keeps its record, for a reinstall to finish.
+    [[ $CLEAN -eq 0 ]] || rm -rf /run/routedroid
     if [[ $PURGE -eq 1 ]]; then
-        rm -rf /etc/routedroid /var/lib/routedroid
+        rm -rf /etc/routedroid
         groupdel routedroid 2>/dev/null || true
-        echo "removed binaries, units, the policy, the helper's state and group routedroid"
+        echo "removed binaries, units, the policy and group routedroid"
     else
-        echo "removed binaries and units (/etc/routedroid, /var/lib/routedroid and group routedroid left in place)"
+        echo "removed binaries and units (/etc/routedroid and group routedroid left in place)"
     fi
     echo "a running daemon keeps going until: systemctl --user disable --now routedroid"
     exit 0

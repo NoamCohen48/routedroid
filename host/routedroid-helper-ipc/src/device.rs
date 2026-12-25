@@ -1,6 +1,6 @@
 //! A phone's identity as the helper and the LAN see it: 64 bits of SHA-256
 //! over a domain tag and the ADB serial. The serial itself never leaves
-//! the controller (architecture §6.1); the helper derives the DHCP client
+//! the controller; the helper derives the DHCP client
 //! identifier from this.
 
 use std::fmt;

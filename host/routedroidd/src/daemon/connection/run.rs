@@ -5,7 +5,6 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use routedroid_helper_ipc::DeviceId;
 use routedroid_ipc::{ConnectionState, DnsChoice, EndReason, Lease, NetworkInfo, Outcome};
@@ -18,12 +17,9 @@ use crate::app::BundledApp;
 use crate::daemon::connections::DeviceConnections;
 use crate::daemon::devices::AttachedDevices;
 use crate::daemon::spec::ConnectionSpec;
-use crate::fault::{Fault, Kind, Result};
-use crate::host_network::{HostNetwork, default_gateway};
+use crate::fault::Result;
+use crate::host_network::{HostNetwork, Wanted, default_gateway};
 use crate::session::Counters;
-
-/// The helper may spend up to 30 s on a lease, ARP probes included.
-const HELPER_START_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Everything one device connection needs for its whole life, in one place:
 /// the connection's task owns it and drops it when the connection is over.
@@ -76,23 +72,19 @@ impl ConnectionRun {
             return Ok(EndReason::StoppedEarly);
         }
 
-        let start = HostNetwork::start(
-            &self.helper_socket,
-            &spec.lan_if,
-            spec.phone_ip,
-            DeviceId::from_serial(&spec.serial),
-            &spec.tun,
-            spec.mtu,
-        );
-        let mut network = tokio::time::timeout(HELPER_START_TIMEOUT, start)
-            .await
-            .map_err(|_| {
-                let waited = HELPER_START_TIMEOUT;
-                Fault::msg(
-                    Kind::Helper,
-                    format!("helper did not answer Start within {waited:?}"),
-                )
-            })??;
+        let wanted = Wanted {
+            lan_if: spec.lan_if.clone(),
+            phone_ip: spec.phone_ip,
+            device: DeviceId::from_serial(&spec.serial),
+            tun: spec.tun.clone(),
+            exact_tun: spec.exact_tun,
+            mtu: spec.mtu,
+        };
+        let started = HostNetwork::start(&self.helper_socket, wanted, &mut stop_rx).await?;
+        let Some(mut network) = started else {
+            return Ok(EndReason::StoppedEarly);
+        };
+        self.sink.set_tun(network.tun.clone());
         let mut placed = self.placed(&network);
         info!(serial = %spec.serial, tun = %network.tun, host_ip = %network.host_ip,
               lan_prefix = network.lan_prefix, phone_ip = %network.phone_ip, dns = ?placed.dns,

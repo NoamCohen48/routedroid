@@ -1,6 +1,7 @@
 //! Where a connection's task says how it is doing: the handle's watches,
 //! for status, and the event bus, for subscribers. Owned by the task.
 
+use routedroid_helper_ipc::IfName;
 use routedroid_ipc::{ConnectionState, Event, NetworkInfo, Screen};
 use tokio::sync::watch;
 
@@ -11,25 +12,29 @@ pub struct StateSink {
     events: EventBus,
     state: watch::Sender<ConnectionState>,
     network: watch::Sender<Option<NetworkInfo>>,
+    tun: watch::Sender<IfName>,
 }
 
 type Watches = (
     watch::Receiver<ConnectionState>,
     watch::Receiver<Option<NetworkInfo>>,
+    watch::Receiver<IfName>,
 );
 
 impl StateSink {
-    pub fn new(serial: String, events: EventBus) -> (Self, Watches) {
+    pub fn new(serial: String, tun: IfName, events: EventBus) -> (Self, Watches) {
         let (state, state_rx) = watch::channel(ConnectionState::Starting);
         let (network, network_rx) = watch::channel(None);
+        let (tun, tun_rx) = watch::channel(tun);
         let sink = Self {
             serial,
             events,
             state,
             network,
+            tun,
         };
         sink.publish_state(ConnectionState::Starting);
-        (sink, (state_rx, network_rx))
+        (sink, (state_rx, network_rx, tun_rx))
     }
 
     pub fn set(&self, state: ConnectionState) {
@@ -57,6 +62,11 @@ impl StateSink {
             tracing::info!(serial = %self.serial, %state, "connection state");
             self.publish_state(state);
         }
+    }
+
+    /// The TUN the helper made, which need not be the one asked for.
+    pub fn set_tun(&self, tun: IfName) {
+        let _ = self.tun.send(tun);
     }
 
     pub fn set_network(&self, network: NetworkInfo) {

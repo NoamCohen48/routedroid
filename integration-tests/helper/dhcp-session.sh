@@ -14,7 +14,8 @@
 # address to hv; traffic through the leased address; RELEASE on stop and
 # after a helper crash; the renewal, with its unicast ACK kept from the
 # phone; a station claiming the address ends the session; a requested
-# address in use is refused; DHCP off in the policy, or no server, refuse.
+# address in use is refused; DHCP off in the policy, or no server, refuse; a stop
+# while the helper is still leasing is answered at once.
 # Egress: with the host's default route on another interface, the leased
 # phone still reaches the Internet through the LAN's router, and a phone
 # with a requested address and no gateway on its LAN reaches the LAN only;
@@ -130,6 +131,25 @@ check "DHCP off in the policy is refused"  grep -q "the policy does not allow DH
 check "without sending anything"           eval "[[ \$(grep -c DHCPDISCOVER '$S/dnsmasq.log') -eq $DISCOVERS ]]"
 client none --lan-if hv2 --tun phone1
 check "no server: NoLease"                 grep -q "NoLease: no usable DHCP lease on hv2 within 30s" "$S/c-none.log"
+check "baseline restored"                  baseline
+
+echo "== a stop while still leasing"
+# stopping NAME MS ARGS...: Stop goes out MS after Start; the answer must come within 1.5 s.
+stopping() {
+    local name=$1 after=$2 since; since=$(date +%s%3N); shift 2
+    client "$name" "$@" --stop-after "$after"
+    [[ $(($(date +%s%3N) - since)) -lt $((after + 1500)) ]] && grep -q ^STOPPED "$S/c-$name.log"
+}
+count() { grep -c "$1" "$S/dnsmasq.log"; }
+more() { [[ $(count "$1") -gt $2 ]]; }
+check "answered at once with no server"    stopping nolease 1000 --lan-if hv2 --tun phone1
+policy true
+ACKS=$(count "DHCPACK(lv)"); RELEASES=$(count "DHCPRELEASE(lv)")
+# dnsmasq pings an address for 3 s before it offers it, and ACKs at 3.5 s; the
+# helper then probes it for about a second.
+check "answered at once while probing"     stopping probing 3900 --lan-if hv --tun phone1
+check "the lease had been granted"         more "DHCPACK(lv)" "$ACKS"
+check "and was given back"                 eventually more "DHCPRELEASE(lv)" "$RELEASES"
 check "baseline restored"                  baseline
 
 echo "== a helper crash still gives the lease back"

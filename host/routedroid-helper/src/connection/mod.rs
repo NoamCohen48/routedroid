@@ -1,6 +1,6 @@
 //! One controller's connection: `Hello`, then `Start` (both within
-//! [`SETUP_DEADLINE`]), the phone's address settled (leased or probed),
-//! then the relay, then the undo, which runs on every path out of the
+//! [`SETUP_DEADLINE`]), the phone's address settled (leased or probed)
+//! unless the controller stops or leaves meanwhile, then the relay, then the undo, which runs on every path out of the
 //! relay. The first invalid request closes the connection: a controller
 //! gets one well-formed attempt, not a retry loop.
 
@@ -19,13 +19,15 @@ use crate::kernel::System;
 use crate::session::Session;
 
 mod address;
+mod controller;
 mod keeper;
 mod lease;
 mod relay;
 mod setup;
 mod watcher;
 
-use address::{Refusal, Settled};
+use address::{Settled, Unsettled};
+use controller::Controller;
 use keeper::Kept;
 use relay::{Ended, Relay};
 use setup::setup;
@@ -50,14 +52,25 @@ pub async fn serve(
     let Some(start) = setup(&env, &conn, &mut buf, deadline).await? else {
         return Ok(());
     };
+    let mut controller = Controller {
+        conn: &conn,
+        shutdown: shutdown.clone(),
+    };
 
     let Settled {
         plan,
         mut client,
         bound,
-    } = match address::settle(&env, start).await {
+    } = match address::settle(&env, start, &mut controller).await {
         Ok(settled) => settled,
-        Err(Refusal(code, reason)) => {
+        Err(Unsettled::Gone(ended)) => {
+            info!(?ended, "given up before the session began");
+            if ended == Ended::Stop {
+                let _ = conn.send_control(&Reply::Stopped).await;
+            }
+            return Ok(());
+        }
+        Err(Unsettled::Refused(code, reason)) => {
             info!(?code, reason = %format!("{reason:#}"), "start refused");
             let _ = conn.send_control(&error(code, format!("{reason:#}"))).await;
             return Ok(());
@@ -85,7 +98,12 @@ pub async fn serve(
 
     let lease = bound.as_ref().map(|b| keeper::report(&b.lease));
     let (lost, mut kept) = mpsc::channel(4);
-    let watcher = Watcher::spawn(Arc::clone(&env), plan.clone(), lost.clone());
+    let watcher = Watcher::spawn(
+        Arc::clone(&env),
+        plan.clone(),
+        session.lan_forwarding().clone(),
+        lost.clone(),
+    );
     let keeper = keeper::spawn(client, bound, phone_ip, lost);
     let ended = relay_session(&conn, &session, lease, shutdown, &mut kept).await;
     keeper.abort();

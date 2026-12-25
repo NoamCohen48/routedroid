@@ -1,5 +1,4 @@
-//! IPv4 routes over rtnetlink: dump every table, add without replacing,
-//! delete by exact match.
+//! IPv4 routes over rtnetlink: dump every table, add without replacing.
 
 use std::net::Ipv4Addr;
 
@@ -80,13 +79,7 @@ pub fn add(route: &HostRoute) -> Result<()> {
     .with_context(|| format!("add route {}/32 via #{}", route.dst, route.oif))
 }
 
-pub fn delete(route: &HostRoute) -> Result<()> {
-    netlink::change(RouteNetlinkMessage::DelRoute(message(route)), 0)
-        .with_context(|| format!("delete route {}/32 via #{}", route.dst, route.oif))
-}
-
-/// The one shape both add and delete use, so deletion matches exactly what
-/// was added: main table, our protocol, link scope, device and source.
+/// In the main table: our protocol, link scope, device and source.
 fn message(route: &HostRoute) -> RouteMessage {
     let mut message = RouteMessage::default();
     message.header.address_family = AddressFamily::Inet;

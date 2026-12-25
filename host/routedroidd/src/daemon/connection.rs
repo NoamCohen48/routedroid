@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use routedroid_helper_ipc::IfName;
 use routedroid_ipc::{ConnectionInfo, ConnectionState, NetworkInfo, Outcome, Traffic};
 use tokio::sync::watch;
 
@@ -36,6 +37,7 @@ pub struct DeviceConnection {
     counters: Arc<Counters>,
     state: watch::Receiver<ConnectionState>,
     network: watch::Receiver<Option<NetworkInfo>>,
+    tun: watch::Receiver<IfName>,
     stop: Arc<watch::Sender<bool>>,
 }
 
@@ -54,7 +56,8 @@ impl DeviceConnection {
     pub fn spawn(owner: &DeviceConnections, spec: ConnectionSpec) -> Self {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let spec = Arc::new(spec);
-        let (sink, (state, network)) = StateSink::new(spec.serial.clone(), owner.events.clone());
+        let (sink, (state, network, tun)) =
+            StateSink::new(spec.serial.clone(), spec.tun.clone(), owner.events.clone());
         let (stop, stop_rx) = watch::channel(false);
         let counters = Arc::new(Counters::default());
         let run = run::ConnectionRun::new(owner, spec.clone(), counters.clone(), sink);
@@ -73,6 +76,7 @@ impl DeviceConnection {
             counters,
             state,
             network,
+            tun,
             stop,
         }
     }
@@ -92,6 +96,11 @@ impl DeviceConnection {
             .or_else(|| self.network.borrow().as_ref().map(|n| n.phone_ip))
     }
 
+    /// The TUN asked for, then the one the helper made.
+    pub fn tun(&self) -> IfName {
+        self.tun.borrow().clone()
+    }
+
     pub fn state(&self) -> ConnectionState {
         self.state.borrow().clone()
     }
@@ -106,7 +115,7 @@ impl DeviceConnection {
             serial: spec.serial.clone(),
             name: None,
             lan_if: spec.lan_if.to_string(),
-            tun: spec.tun.to_string(),
+            tun: self.tun().to_string(),
             mtu: spec.mtu,
             state: self.state(),
             started_at: spec.started_at,

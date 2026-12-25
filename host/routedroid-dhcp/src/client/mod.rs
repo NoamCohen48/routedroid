@@ -1,6 +1,6 @@
 //! The DHCP client proper, for one identity on one interface: INIT →
 //! SELECTING → REQUESTING → BOUND, RENEWING/REBINDING, INIT-REBOOT,
-//! DECLINE and RELEASE (architecture §6.1).
+//! DECLINE and RELEASE.
 //!
 //! The lease is never configured on the interface. Servers unicast
 //! RENEW/REBIND replies to `ciaddr` (RFC 2131 §4.1), so somebody has to
@@ -71,6 +71,8 @@ pub struct Client {
     option61: Vec<u8>,
     /// Addresses a lease may never be: the host's own, other phones'.
     exclude: Vec<Ipv4Addr>,
+    /// Granted by a server, but not yet found usable.
+    unchecked: Option<Lease>,
     started: Instant,
 }
 
@@ -98,6 +100,7 @@ impl Client {
             },
             link,
             exclude: Vec::new(),
+            unchecked: None,
             started: Instant::now(),
         }
     }
