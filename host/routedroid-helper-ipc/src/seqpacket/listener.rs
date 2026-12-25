@@ -18,7 +18,8 @@ impl Listener {
     pub(super) fn from_socket(socket: Socket) -> io::Result<Self> {
         socket.set_nonblocking(true)?;
         Ok(Self {
-            socket: AsyncFd::new(socket)?,
+            // SAFETY: the `Socket` owns its descriptor, and nothing replaces or closes it while registered.
+            socket: unsafe { AsyncFd::register(socket) }?,
         })
     }
 

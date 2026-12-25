@@ -26,7 +26,7 @@ pub struct Log {
 }
 
 pub fn now() -> String {
-    chrono::Local::now().format("%H:%M:%S").to_string()
+    jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string()
 }
 
 impl Log {

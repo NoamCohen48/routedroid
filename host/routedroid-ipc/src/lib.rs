@@ -11,6 +11,7 @@
 pub mod client;
 mod describe;
 mod doctor;
+mod duration;
 mod event;
 mod kind;
 mod phone;
@@ -23,6 +24,7 @@ pub mod wire;
 pub use client::{Calls, Client, ConnectError, DaemonError, Events};
 pub use describe::bytes;
 pub use doctor::{Check, CheckStatus};
+pub use duration::duration;
 pub use event::Event;
 pub use kind::Kind;
 pub use phone::{Phone, label};

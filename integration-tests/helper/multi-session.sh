@@ -60,7 +60,9 @@ forwarding_held_by() { sysctl_is forwarding 1 && [[ $(records) -eq $1 ]]; }
 egress_via_lan() { in_ns ip -4 route get 10.90.0.50 from 10.90.0.9 iif phone2 | grep -q "dev $LAN_IF table"; }
 no_path_to_b() { ! in_ns ip -4 route get "$B_IP" from 10.90.0.9 iif phone2 >/dev/null 2>&1; }
 # proxies [IP...]: the host answers ARP for exactly these.
+# shellcheck disable=SC2120 # called through check, which shellcheck does not follow
 proxies() { [[ $(in_ns ip -4 neigh show proxy | awk '{print $1}' | sort | xargs) == "$*" ]]; }
+# shellcheck disable=SC2119 # no arguments: for no address
 baseline() { proxies && sysctl_is forwarding "$BASE_FWD"; }
 
 echo "== two sessions up"

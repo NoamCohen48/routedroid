@@ -42,6 +42,7 @@ in_ns ip neigh add $VM lladdr 02:00:00:00:00:09 dev vm0
 in_lan ip route add 192.168.122.0/24 via $PC
 in_ns ip addr add $PC/24 dev lan0
 # The namespace starts with the host's own settings; here nothing forwards.
+# shellcheck disable=SC2016 # $i belongs to the inner shell
 in_ns sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; echo 0 > /proc/sys/net/ipv4/ip_forward
              for i in all default lan0 wlan0; do echo 2 > /proc/sys/net/ipv4/conf/$i/rp_filter; done'
 
@@ -102,7 +103,8 @@ in_lan ip link set hlan0 up
 check "the phone is answered for"      within 10 answered $PHONE
 check "same session"                   alive
 stop
-check "everything undone" eval '[[ -z $(in_ns ip -4 neigh show proxy) && -z $(in_ns ip -4 route show table all proto 82) ]]'
+nothing_left() { [[ -z $(in_ns ip -4 neigh show proxy) && -z $(in_ns ip -4 route show table all proto 82) ]]; }
+check "everything undone"              nothing_left
 check "forwarding off again"           forwarding 0
 
 echo "== the LAN address changes"

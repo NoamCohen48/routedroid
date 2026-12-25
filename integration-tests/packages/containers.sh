@@ -42,9 +42,10 @@ man='routedroid.1.gz routedroid-start.1.gz routedroid-tui.1.gz routedroidd.1.gz'
 deb=$(life "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /p/*.deb
     for page in $man; do dpkg -c /p/*.deb | grep -q usr/share/man/man1/\$page; done" \
     'dpkg -i /p/*.deb' 'dpkg --purge routedroid' '! test -e /etc/routedroid && ! getent group routedroid')
+# Unsigned, as downloaded: dnf takes a local file so, newer rpm must be told.
 rpm=$(life "dnf install -y -q --setopt=install_weak_deps=False /p/*.rpm
     for page in $man; do rpm -qlp /p/*.rpm | grep -q /usr/share/man/man1/\$page; done" \
-    'rpm -Uvh --force /p/*.rpm' 'rpm -e routedroid' 'test -f /etc/routedroid/helper.toml.rpmsave')
+    'rpm -Uvh --force --nosignature /p/*.rpm' 'rpm -e routedroid' 'test -f /etc/routedroid/helper.toml.rpmsave')
 # The tarball brings no dependencies: nftables is the user's to install.
 tarball=$(cat <<'SH'
 tar -C /tmp -xzf /p/routedroid-*-linux-*.tar.gz

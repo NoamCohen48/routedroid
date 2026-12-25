@@ -56,9 +56,9 @@ impl Device {
 
     /// A tokio handle on a duplicate of the fd, for the relay.
     pub fn open_async(&self) -> io::Result<AsyncTun> {
-        Ok(AsyncTun(AsyncFd::new(
-            self.0.as_fd().try_clone_to_owned()?,
-        )?))
+        let fd = self.0.as_fd().try_clone_to_owned()?;
+        // SAFETY: the `OwnedFd` owns its descriptor, and nothing replaces or closes it while registered.
+        Ok(AsyncTun(unsafe { AsyncFd::register(fd) }?))
     }
 }
 

@@ -29,7 +29,7 @@ pub struct Options {
     pub no_dns: bool,
     /// How long an unplugged phone keeps its address and connection while
     /// it comes back, e.g. `5m`; `0` ends the connection at once.
-    #[arg(long, value_parser = humantime::parse_duration)]
+    #[arg(long, value_parser = routedroid_ipc::duration)]
     pub reconnect_wait: Option<Duration>,
 }
 

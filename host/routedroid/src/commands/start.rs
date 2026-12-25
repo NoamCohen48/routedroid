@@ -31,7 +31,7 @@ pub struct StartArgs {
     #[arg(long)]
     pub tun: Option<String>,
     /// How long the app has to connect after launch, e.g. `90s` or `2m`.
-    #[arg(long, value_parser = humantime::parse_duration)]
+    #[arg(long, value_parser = routedroid_ipc::duration)]
     pub connect_timeout: Option<Duration>,
     /// Start over a network ADB serial (host:port or mDNS). Untested: once
     /// the phone's traffic goes through the PC, ADB over the network may cut out.

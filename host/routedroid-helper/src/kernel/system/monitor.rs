@@ -21,7 +21,8 @@ impl Monitor {
         for group in GROUPS {
             socket.add_membership(group)?;
         }
-        Ok(Self(AsyncFd::new(socket)?))
+        // SAFETY: the `Socket` owns its descriptor, and nothing replaces or closes it while registered.
+        Ok(Self(unsafe { AsyncFd::register(socket) }?))
     }
 
     /// Resolves once something has changed since the last call. Drop-safe.
