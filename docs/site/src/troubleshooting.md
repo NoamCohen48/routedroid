@@ -84,11 +84,11 @@ ip rule; ip route show table all          # the phone's egress
 
 The phone's own address appears on both, with no NAT.
 
-## After a crash or a power loss
+## After a crash
 
 `routedroid doctor` lists what was left behind, and `routedroid doctor --repair` removes it.
 Repair touches only objects that carry Routedroid's tags. Usually there is nothing to do:
-the helper undoes a dead connection by itself.
+the helper undoes a dead connection by itself, and a reboot leaves nothing behind.
 
 ## Logs
 

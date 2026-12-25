@@ -1,6 +1,6 @@
 # 0004 — Multi-session helper
 
-Status: accepted (Phase 2, step 1). Supersedes the "known limit" of [0003](0003-daemon-split.md).
+Status: accepted (Phase 2, step 1); the claims and the journal were replaced by [0007](0007-tags-not-a-journal.md). Supersedes the "known limit" of [0003](0003-daemon-split.md).
 
 ## Problem
 

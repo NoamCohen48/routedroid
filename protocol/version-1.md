@@ -1,6 +1,6 @@
 # Routedroid Wire Protocol, Version 1
 
-Status: normative for version 1. Supersedes `phase0-draft.md`.
+Status: normative for version 1.
 
 This document defines every byte the Routedroid host (Linux, Rust) and the
 Routedroid Android app exchange. Both implementations MUST pass the golden

@@ -30,7 +30,7 @@ routedroid (CLI)  ·  routedroid-tui  ·  future tray/GUI
 
 ## Why
 
-`architecture.md` §4.2 already lists `status --device` and `stop --device`; neither can exist
+the architecture of the time already lists `status --device` and `stop --device`; neither can exist
 without a process that outlives one `start`. Multiple phones, a TUI, and Phase 2's per-interface
 state (proxy ARP reference counts, sysctl restore) all need exactly one long-lived owner. Adding a
 TUI inside the foreground CLI would have been a patch.

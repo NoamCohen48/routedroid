@@ -31,8 +31,7 @@ An NSS module that calls a directory server over the network itself, such as the
   address that answers ARP.
 - **One instance per connection.** Each connection gets its own helper process, so one
   instance's crash never touches another's session.
-- **Journaled.** Every change is written to disk before it is made, and undone in reverse
-  order when the connection ends, even after SIGKILL.
+- **Undone.** Every change is undone when the connection ends, even after SIGKILL.
 - **Tagged.** The TUN, the nftables table and the routes carry the session's tag. Undo and
   `doctor --repair` remove only objects that carry Routedroid's tags, never a same-named
   stranger.

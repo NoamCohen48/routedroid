@@ -11,7 +11,7 @@ The source is at <https://github.com/NoamCohen48/routedroid>.
 | `protocol/` | the wire protocol and its golden fixtures |
 | `integration-tests/` | rigs: namespace rigs for the helper, emulator rigs, and a KVM lab with a real phone |
 | `docs/site/` | this site |
-| `.docs/` | architecture, decisions, implementation plan, code review |
+| `.docs/` | architecture and decisions |
 
 ## Tests
 
