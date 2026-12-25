@@ -12,6 +12,8 @@ import dev.routedroid.transport.Clock
 import dev.routedroid.transport.PacketDevice
 import java.net.Socket
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
@@ -28,10 +30,11 @@ import org.junit.Test
 class DeviceLinkTest {
     @Volatile private var skew = 0L
     private val tun = FakeTun()
+    @Volatile private var phone: Socket? = null
     private val established = AtomicInteger()
     private val released = AtomicInteger()
     private val vpn = object : VpnHost {
-        override fun protect(socket: Socket) = true
+        override fun protect(socket: Socket) = true.also { phone = socket }
         override fun establish(config: ConfigureVpn): PacketDevice = tun.also { established.incrementAndGet() }
         override fun release() { released.incrementAndGet() }
     }
@@ -72,6 +75,25 @@ class DeviceLinkTest {
         assertEquals(SessionEnd.UserStopped, ended())
         assertEquals(1, released.get())
         assertTrue(tun.closed)
+    }
+
+    /** Shut first, the input reads as the host hanging up, which can win and cost the host its STOP. */
+    @Test fun aStopReachesThePacketPathBeforeTheSocketsInputIsShut() {
+        val h = host()
+        link.launch(h.session)
+        val end = h.handshake()
+        await { it == LinkState.AwaitingConsent }
+        link.consent(true)
+        await { it is LinkState.Active }
+        assertEquals(MessageType.VPN_READY, end.read()!!.type)
+        // Once a PING is answered, the packet path is certainly running.
+        end.send(MessageType.PING)
+        assertEquals(MessageType.PONG, end.read()!!.type)
+        val shutBefore = LinkedBlockingQueue<Boolean>()
+        tun.onWake = { shutBefore.put(phone!!.isInputShutdown) }
+        link.stop()
+        assertEquals(false, shutBefore.poll(5, TimeUnit.SECONDS))
+        assertEquals(MessageType.STOP, end.readUntil(MessageType.STOP)!!.type)
     }
 
     @Test fun aLaunchForAnotherSessionChangesNothing() {

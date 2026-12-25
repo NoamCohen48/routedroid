@@ -75,9 +75,11 @@ internal class Session(private val link: DeviceLink, private val record: Bootstr
         link.publish(this, LinkState.Stopping)
         link.timers.schedule(::closeAll, FORCE_CLOSE_MS, TimeUnit.MILLISECONDS)
         signals.offer(Signal.Wake)
+        // The path first: to its reader, a shut input is the host hanging up, and that
+        // must not beat [why] to being the end, or the host never gets its last frame.
+        path?.stop(why)
         // An authenticated host is still owed a last frame; before that, just cut it off.
         if (authenticated) conn.shutdownInput() else conn.close()
-        path?.stop(why)
     }
 
     private fun run() {
