@@ -17,7 +17,7 @@ exclude = ["fuzz"]
 # The one product version: every crate inherits it and android/app/build.gradle.kts reads it.
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -28,7 +28,6 @@ routedroid-helper-ipc = { path = "routedroid-helper-ipc" }
 routedroid-ipc = { path = "routedroid-ipc" }
 routedroid-proto = { path = "routedroid-proto" }
 anyhow = "1"
-chrono = { version = "0.4", default-features = false }
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 clap_mangen = "0.2"
@@ -37,7 +36,7 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = { version = "0.3", features = ["std"] }
 hex = "0.4"
 hmac = "0.12"
-humantime = "2"
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 libc = "0.2"
 netlink-packet-core = "0.9"
 netlink-packet-route = "0.33"
@@ -52,7 +51,7 @@ subtle = "2"
 thiserror = "2"
 tokio = { version = "1", default-features = false }
 tokio-util = "0.7"
-zbus = { version = "5", default-features = false }
+zbus = { version = "6", default-features = false }
 toml = { version = "0.9", default-features = false }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

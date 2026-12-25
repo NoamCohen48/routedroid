@@ -59,6 +59,9 @@ async fn start_with(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let peer = TcpStream::connect(addr).await.unwrap();
+    // As the app does. Nagle would hold a packet for an ACK that takes real
+    // time, while the paused clock runs on without it.
+    peer.set_nodelay(true).unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let (stop_tx, stop_rx) = watch::channel(false);
     let handle = tokio::spawn(async move {

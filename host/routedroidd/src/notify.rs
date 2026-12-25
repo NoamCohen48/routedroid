@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use routedroid_ipc::Event;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tracing::{debug, info};
-use zbus::zvariant::Value;
+use zbus::Variant;
 
 use crate::daemon::Phones;
 use notice::{Notice, Notices};
@@ -58,7 +58,7 @@ pub async fn run(mut events: broadcast::Receiver<Event>, phones: Phones, setting
 
 async fn show(bus: &zbus::Connection, replaces: u32, notice: &Notice) -> zbus::Result<u32> {
     let urgency: u8 = if notice.urgent { 2 } else { 1 };
-    let hints = HashMap::from([("urgency", Value::from(urgency))]);
+    let hints = HashMap::from([("urgency", Variant::from(urgency))]);
     let actions: Vec<&str> = Vec::new();
     let arguments = (
         "Routedroid",

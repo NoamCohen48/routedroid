@@ -63,7 +63,7 @@ impl StartForm {
 fn seconds(text: &str, what: &str) -> Result<Option<u64>> {
     optional(text)
         .map(|text| {
-            let d = humantime::parse_duration(text).with_context(|| format!("{what} {text:?}"))?;
+            let d = routedroid_ipc::duration(text).with_context(|| format!("{what} {text:?}"))?;
             Ok(d.as_secs() + u64::from(d.subsec_nanos() > 0))
         })
         .transpose()

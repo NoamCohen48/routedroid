@@ -115,10 +115,11 @@ check "the address was declined"           eventually logged "DHCPDECLINE(lv) $I
 check "baseline restored"                  eventually baseline
 
 echo "== refusals"
-ip -n $L addr add 192.168.70.120/32 dev lv
-client used --lan-if hv --tun phone1 --phone-ip 192.168.70.120
-check "a requested address in use is refused" grep -q "192.168.70.120 is in use on hv: $LMAC answers ARP" "$S/c-used.log"
-ip -n $L addr del 192.168.70.120/32 dev lv
+# Outside the DHCP pool: a leased one would be known to the host already.
+ip -n $L addr add 192.168.70.98/32 dev lv
+client used --lan-if hv --tun phone1 --phone-ip 192.168.70.98
+check "a requested address in use is refused" grep -q "192.168.70.98 is in use on hv: $LMAC answers ARP" "$S/c-used.log"
+ip -n $L addr del 192.168.70.98/32 dev lv
 client_bg static --lan-if hv --tun phone1 --phone-ip 192.168.70.99 --hold 300; SPID=$!
 check "a requested address starts"          started static
 check "with no gateway on hv: the LAN only" eval "! in_h ip -4 route get 198.51.100.1 from 192.168.70.99 iif phone1 2>/dev/null"

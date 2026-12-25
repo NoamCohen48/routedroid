@@ -24,7 +24,7 @@ pub async fn run(client: &mut Client, json: bool) -> Result<i32> {
                 {
                     continue;
                 }
-                println!("{} {line}", chrono::Local::now().format("%H:%M:%S"));
+                println!("{} {line}", jiff::ZonedDateTime::now().strftime("%H:%M:%S"));
             }
             None => return Ok(0),
         }

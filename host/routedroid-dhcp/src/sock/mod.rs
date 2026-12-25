@@ -122,7 +122,8 @@ impl PacketSocket {
     pub fn open(name: &str) -> Result<Self> {
         let (fd, iface) = open(name, true)?;
         Ok(Self {
-            fd: AsyncFd::new(fd)?,
+            // SAFETY: the `OwnedFd` owns its descriptor, and nothing replaces or closes it while registered.
+            fd: unsafe { AsyncFd::register(fd) }?,
             iface,
         })
     }
