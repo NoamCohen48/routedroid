@@ -13,6 +13,7 @@ import dev.routedroid.transport.PacketDevice
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -32,11 +33,11 @@ class DeviceLinkTest {
     private val tun = FakeTun()
     @Volatile private var phone: Socket? = null
     private val established = AtomicInteger()
-    private val released = AtomicInteger()
+    private val released = Semaphore(0)
     private val vpn = object : VpnHost {
         override fun protect(socket: Socket) = true.also { phone = socket }
         override fun establish(config: ConfigureVpn): PacketDevice = tun.also { established.incrementAndGet() }
-        override fun release() { released.incrementAndGet() }
+        override fun release() { released.release() }
     }
     private val link: DeviceLink = DeviceLink(
         authenticator = HostAuthenticator("test 1.0"),
@@ -73,7 +74,8 @@ class DeviceLinkTest {
         assertEquals(MessageType.STOP, end.readUntil(MessageType.STOP)!!.type)
         assertNull(end.read())
         assertEquals(SessionEnd.UserStopped, ended())
-        assertEquals(1, released.get())
+        // Idle is published first, the service let go right after.
+        assertTrue(released.tryAcquire(5, TimeUnit.SECONDS))
         assertTrue(tun.closed)
     }
 
