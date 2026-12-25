@@ -39,4 +39,5 @@ Then check from another LAN host.
 ## What stays limited
 
 Opening the forward chain for `phone*` does not open the phone to everything. Routedroid's
-own table still limits each phone to its address and its LAN.
+own table still limits each phone to its address and its LAN (or, with
+[NAT](nat.md), the allowed interfaces).

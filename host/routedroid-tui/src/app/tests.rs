@@ -25,7 +25,8 @@ fn connection(serial: &str) -> ConnectionInfo {
     ConnectionInfo {
         serial: serial.into(),
         name: None,
-        lan_if: "eth0".into(),
+        lan_if: Some("eth0".into()),
+        nat: false,
         tun: "phone0".into(),
         mtu: 1400,
         state: ConnectionState::Active,
@@ -97,7 +98,8 @@ fn a_failed_end_stays_on_the_row_until_the_next_start() {
     assert_eq!(app.log.last().unwrap().level, Level::Error);
     app.apply(Incoming::Started {
         serial: "one".into(),
-        lan_if: "eno1".into(),
+        lan_if: Some("eno1".into()),
+        nat: false,
     });
     assert!(!app.last_end.contains_key("one"));
 }

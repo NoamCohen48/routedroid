@@ -45,6 +45,7 @@ allowed, say which.
 | Option | Means |
 |---|---|
 | `--lan-if IF` | the LAN interface the phone joins |
+| `--nat` | instead, share the PC's connections through [NAT](nat.md) |
 | `--phone-ip ADDR` | the address the phone gets; leased by DHCP when left out |
 | `--dns ADDR` | a DNS server for the phone (repeatable) |
 | `--no-dns` | give the phone no DNS server at all |
@@ -115,11 +116,12 @@ daemon stops.
 
 ## status, devices, interfaces
 
-- `status [PHONE]` lists live connections: the phone, its state, LAN, address and lease, and
+- `status [PHONE]` lists live connections: the phone, its state, LAN or NAT, address and lease, and
   traffic.
 - `devices` lists the phones adb sees, their remembered names, and whether Routedroid can
   use each.
-- `interfaces` lists the PC's network interfaces and whether a phone may join through each,
+- `interfaces` lists the PC's network interfaces, whether NAT may go out of each, whether a
+  phone may join through each,
   with the addresses the policy allows there.
 
 ## events

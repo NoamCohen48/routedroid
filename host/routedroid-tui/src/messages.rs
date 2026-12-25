@@ -8,7 +8,7 @@ pub enum Command {
     RefreshDevices,
     RefreshStatus,
     RefreshInterfaces,
-    /// Start, then remember the phone (on the LAN it was given) if `remember`.
+    /// Start, then remember the phone (with the LAN or NAT it was given) if `remember`.
     Start {
         request: StartRequest,
         remember: Option<Box<Phone>>,
@@ -35,7 +35,8 @@ pub enum Incoming {
     Interfaces(Vec<InterfaceInfo>),
     Started {
         serial: String,
-        lan_if: String,
+        lan_if: Option<String>,
+        nat: bool,
     },
     /// The phone is remembered (or forgotten), as `label`.
     Remembered {

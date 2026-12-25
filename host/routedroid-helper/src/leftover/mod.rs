@@ -136,16 +136,21 @@ impl Leftover {
             Leftover::Session(r) => (
                 format!("session {}", r.session),
                 format!("ended without undoing {} for {}", r.tun, r.phone_ip),
-                Some(format!(
-                    "undo the firewall, routes, proxy ARP and forwarding of {} on {}{}",
-                    r.phone_ip,
-                    r.lan_if,
-                    if r.lease.is_some() {
-                        ", and release its lease"
-                    } else {
-                        ""
-                    }
-                )),
+                Some(match &r.lan_if {
+                    Some(lan_if) => format!(
+                        "undo the firewall, routes, proxy ARP and forwarding of {} on {lan_if}{}",
+                        r.phone_ip,
+                        if r.lease.is_some() {
+                            ", and release its lease"
+                        } else {
+                            ""
+                        }
+                    ),
+                    None => format!(
+                        "undo the firewall and forwarding of NAT phone {}",
+                        r.phone_ip
+                    ),
+                }),
             ),
             Leftover::Unreadable { path, error } => (
                 format!("record {}", path.display()),

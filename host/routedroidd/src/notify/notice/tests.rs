@@ -22,6 +22,7 @@ fn a_connection_is_told_at_the_moments_that_matter() {
     assert_eq!(said(&mut notices, state(ConnectionState::Starting)), None);
     let network = NetworkInfo {
         phone_ip: [192, 168, 1, 201].into(),
+        nat: false,
         host_ip: [192, 168, 1, 10].into(),
         lan_prefix: 24,
         dns: vec![],

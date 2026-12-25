@@ -7,8 +7,9 @@ made is in [`decisions/`](decisions/).
 ## The idea
 
 An unrooted Android phone becomes a host with its own IPv4 address on a LAN the PC is
-connected to. Raw IP packets travel over adb; Linux routes them. There is no NAT, no socket
-proxy and no Ethernet bridge.
+connected to. Raw IP packets travel over adb; Linux routes them. There is no socket proxy and
+no Ethernet bridge, and no NAT unless a connection asks for NAT mode
+([0008](decisions/0008-nat-mode.md)).
 
 ```text
 LAN host ── LAN ── eno1 (proxy ARP) ── phone0 (TUN) ── adb ── VpnService ── apps on the phone
@@ -119,6 +120,14 @@ The kernel drops proxy ARP entries when a cable is pulled and routes when their 
 address goes. The helper listens for such changes and restores what is missing. It ends the
 session, with the reason, if the PC gets another address on the LAN for more than 10 s, the
 interface goes down, or another station claims the phone's address.
+
+### NAT mode
+
+The phone's address is private, and the PC's main routing table carries its traffic. There is
+no lease, proxy ARP or routing table of its own; the session adds an address to the TUN
+(the PC's end), `forwarding` on every allowed interface, and masquerading in its table. The
+watcher claims interfaces that appear. The record holds one `forwarding` baseline per
+interface.
 
 ## DHCP
 

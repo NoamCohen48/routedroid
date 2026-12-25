@@ -13,10 +13,10 @@ use tracing::{debug, warn};
 
 use super::keeper::Kept;
 use crate::env::Env;
-use crate::forwarding::Baseline;
 use crate::kernel::{Monitor, System};
 use crate::plan::Plan;
-use crate::session::{Health, repair};
+use crate::records::Record;
+use crate::session::{Health, Watched, repair};
 
 /// Changes come in bursts; look once they have settled.
 const SETTLE: Duration = Duration::from_millis(100);
@@ -36,12 +36,12 @@ impl Watcher {
     pub fn spawn(
         env: Arc<Env<System>>,
         plan: Plan,
-        lan_forwarding: Baseline,
+        record: Record,
         lost: mpsc::Sender<Kept>,
     ) -> Self {
         let (stop, mut stopped) = oneshot::channel();
         let task = tokio::spawn(async move {
-            if let Err(why) = watch(env, plan, lan_forwarding, &mut stopped).await {
+            if let Err(why) = watch(env, plan, Watched::new(record), &mut stopped).await {
                 let _ = lost.send(Kept::Lost(why)).await;
             }
         });
@@ -62,23 +62,22 @@ impl Watcher {
 async fn watch(
     env: Arc<Env<System>>,
     plan: Plan,
-    lan_forwarding: Baseline,
+    mut watched: Watched,
     stopped: &mut oneshot::Receiver<()>,
 ) -> Result<(), String> {
     let monitor = Monitor::open().map_err(|e| format!("watch the network: {e}"))?;
-    let mut guard = None;
     let mut moved_since = None;
     let mut last_error = String::new();
     loop {
-        let (env, plan, was) = (Arc::clone(&env), plan.clone(), lan_forwarding.clone());
+        let (env, plan, mut state) = (Arc::clone(&env), plan.clone(), watched.clone());
         // Never dropped half-way: it runs to its end even when stopping.
         let (health, now) = spawn_blocking(move || {
-            let health = repair(&env.kernel, &plan, &was, &mut guard);
-            (health, guard)
+            let health = repair(&env, &plan, &mut state);
+            (health, state)
         })
         .await
         .map_err(|e| format!("repair: {e}"))?;
-        guard = now;
+        watched = now;
         match &health {
             Ok(Health::Moved(why)) => {
                 let since = *moved_since.get_or_insert_with(Instant::now);

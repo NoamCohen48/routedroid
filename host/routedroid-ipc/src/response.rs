@@ -25,8 +25,12 @@ pub enum Response {
         serial: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
-        lan_if: String,
-        /// `None`: leasing one by DHCP.
+        /// `None` for a NAT connection, which has `nat` instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lan_if: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        nat: bool,
+        /// `None`: the daemon learns it from the helper, by DHCP or NAT.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         phone_ip: Option<Ipv4Addr>,
         tun: String,
@@ -99,6 +103,9 @@ pub struct InterfaceInfo {
     /// The policy lets phones lease an address here by DHCP.
     #[serde(default)]
     pub dhcp: bool,
+    /// The policy lets NAT connections go out of it.
+    #[serde(default)]
+    pub nat: bool,
     /// `None` when a phone may join the LAN through it; otherwise why not.
     pub ineligible: Option<String>,
 }
@@ -110,13 +117,17 @@ pub struct ConnectionInfo {
     /// Its remembered name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    pub lan_if: String,
+    /// `None` for a NAT connection, which has `nat` instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lan_if: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nat: bool,
     pub tun: String,
     pub mtu: u32,
     pub state: ConnectionState,
     /// Unix seconds when `start` was accepted.
     pub started_at: u64,
-    /// The phone's place on the LAN, once the helper has made it.
+    /// The phone's place on the network, once the helper has made it.
     pub network: Option<NetworkInfo>,
     pub traffic: Traffic,
 }
@@ -124,7 +135,11 @@ pub struct ConnectionInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetworkInfo {
     pub phone_ip: Ipv4Addr,
-    /// The host's own address on the LAN, and the LAN's prefix length.
+    /// The phone is behind NAT, not on the LAN.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nat: bool,
+    /// The host's own address on the LAN, and the LAN's prefix length; with
+    /// NAT, the host's address towards the phone and the NAT subnet's prefix.
     pub host_ip: Ipv4Addr,
     pub lan_prefix: u8,
     /// What the phone was told to resolve names with.

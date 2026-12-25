@@ -21,6 +21,7 @@ pub struct StartForm {
     /// Interfaces a phone may join through; empty: type the name instead.
     pub choices: Vec<InterfaceInfo>,
     pub lan_if: LineInput,
+    pub nat: bool,
     pub phone_ip: LineInput,
     pub dns: LineInput,
     pub mtu: LineInput,
@@ -40,6 +41,7 @@ impl StartForm {
             serial,
             choices: Vec::new(),
             lan_if: LineInput::default(),
+            nat: false,
             phone_ip: LineInput::default(),
             dns: LineInput::default(),
             mtu: LineInput::default(),
@@ -52,15 +54,29 @@ impl StartForm {
             focused: Field::LanIf,
         };
         form.offer(interfaces);
+        // Where the policy allows NAT and no LAN, that is the way to connect.
+        form.nat = form.choices.is_empty() && interfaces.iter().any(|i| i.nat);
+        if form.nat {
+            form.focused = Field::Nat;
+        }
         form
     }
 
-    /// The text field behind `field`, if it is one (the interface is one
+    /// What `field` is called, which for some depends on the way.
+    pub fn label(&self, field: Field) -> &'static str {
+        match field {
+            Field::LanIf if self.nat => "LAN interface",
+            Field::PhoneIp if self.nat => "Phone IP (empty: a free private one)",
+            field => field.label(),
+        }
+    }
+
+    /// The text field behind `field`, if it is one (the LAN interface is one
     /// only when there is nothing to pick from).
     pub fn editable(&self, field: Field) -> Option<&LineInput> {
         Some(match field {
-            Field::LanIf if self.choices.is_empty() => &self.lan_if,
-            Field::LanIf | Field::Remember | Field::NetworkAdb => return None,
+            Field::LanIf if !self.nat && self.choices.is_empty() => &self.lan_if,
+            Field::Nat | Field::LanIf | Field::Remember | Field::NetworkAdb => return None,
             Field::PhoneIp => &self.phone_ip,
             Field::Dns => &self.dns,
             Field::Mtu => &self.mtu,
@@ -73,8 +89,8 @@ impl StartForm {
 
     pub fn input(&mut self, field: Field) -> Option<&mut LineInput> {
         Some(match field {
-            Field::LanIf if self.choices.is_empty() => &mut self.lan_if,
-            Field::LanIf | Field::Remember | Field::NetworkAdb => return None,
+            Field::LanIf if !self.nat && self.choices.is_empty() => &mut self.lan_if,
+            Field::Nat | Field::LanIf | Field::Remember | Field::NetworkAdb => return None,
             Field::PhoneIp => &mut self.phone_ip,
             Field::Dns => &mut self.dns,
             Field::Mtu => &mut self.mtu,
@@ -88,6 +104,8 @@ impl StartForm {
     /// The text shown for a field.
     pub fn shown(&self, field: Field) -> String {
         match field {
+            Field::Nat => check_box(self.nat),
+            Field::LanIf if self.nat => "(none: NAT)".into(),
             Field::LanIf => self.lan_if.value().to_string(),
             Field::PhoneIp => self.phone_ip.value().to_string(),
             Field::Dns => self.dns.value().to_string(),
@@ -109,12 +127,21 @@ impl StartForm {
     }
 
     pub fn focus_next(&mut self) {
-        self.focused = Field::ALL[(self.focused.index() + 1) % Field::ALL.len()];
+        self.move_focus(1);
     }
 
     pub fn focus_previous(&mut self) {
-        let count = Field::ALL.len();
-        self.focused = Field::ALL[(self.focused.index() + count - 1) % count];
+        self.move_focus(Field::ALL.len() - 1);
+    }
+
+    /// NAT leaves no interface to pick, so its field is passed over.
+    fn move_focus(&mut self, by: usize) {
+        loop {
+            self.focused = Field::ALL[(self.focused.index() + by) % Field::ALL.len()];
+            if !(self.nat && self.focused == Field::LanIf) {
+                return;
+            }
+        }
     }
 }
 

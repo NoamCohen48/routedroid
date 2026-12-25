@@ -23,6 +23,7 @@ pub fn handle(app: &mut App, key: KeyEvent, mut form: Box<StartForm>) -> Vec<Com
         KeyCode::Char(' ') if form.focused == Field::NetworkAdb => {
             form.allow_network_adb = !form.allow_network_adb;
         }
+        KeyCode::Char(' ') if form.focused == Field::Nat => form.nat = !form.nat,
         KeyCode::Char(' ') if form.focused == Field::Remember => form.remember = !form.remember,
         code => {
             if let Some(input) = form.input(form.focused) {
@@ -60,12 +61,17 @@ fn submit(app: &mut App, form: Box<StartForm>) -> Vec<Command> {
         Ok(request) => {
             let address = match request.phone_ip {
                 Some(ip) => ip.to_string(),
+                None if request.nat => "a private address".into(),
                 None => "a DHCP address".into(),
             };
-            let lan = request.lan_if.as_deref().unwrap_or("the LAN allowed");
-            app.info(format!("{}: starting on {lan} with {address}", form.serial));
-            // The LAN is filled in from the answer: the daemon may pick it.
-            let remember = form.to_phone(&request, lan).map(Box::new);
+            let way = match (&request.lan_if, request.nat) {
+                (_, true) => "with NAT".to_string(),
+                (Some(lan_if), false) => format!("on {lan_if}"),
+                (None, false) => "on the LAN allowed".to_string(),
+            };
+            app.info(format!("{}: starting {way} with {address}", form.serial));
+            // The way is filled in from the answer: the daemon may pick it.
+            let remember = form.to_phone(&request).map(Box::new);
             app.close_form(form);
             vec![Command::Start { request, remember }]
         }

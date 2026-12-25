@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use routedroid_dhcp::Held;
-use routedroid_helper_ipc::IfName;
+use routedroid_helper_ipc::{IfName, Uplink};
 
 use crate::env::Env;
 use crate::fault::CrashHook;
@@ -85,6 +85,24 @@ impl Lab {
         self.plan_with(session, tun, phone_ip, None)
     }
 
+    /// A NAT phone's plan, with the policy allowing NAT out of `allowed`.
+    pub fn nat_plan(&self, session: u64, allowed: &str) -> anyhow::Result<Plan> {
+        let policy = format!("[nat]\ninterfaces = [{allowed}]\n");
+        std::fs::write(&self.env.policy, policy)?;
+        let request = Request {
+            link: Uplink::Nat,
+            phone_ip: None,
+            tun: IfName::new("phone0").unwrap(),
+            exact_tun: false,
+            mtu: 1400,
+            router: None,
+            lease: None,
+        };
+        let facts = Facts::gather(&self.kernel, None, &request.tun)?;
+        let policy = Policy::load(&self.env.policy)?;
+        Plan::build(SessionId::from_raw(session), request, &policy, &facts)
+    }
+
     /// A plan for a phone that leased `phone_ip` from 10.0.0.1.
     pub fn leased_plan(&self, session: u64, tun: &str, phone_ip: &str) -> anyhow::Result<Plan> {
         self.plan_with(session, tun, phone_ip, Some(held(phone_ip)))
@@ -98,15 +116,18 @@ impl Lab {
         lease: Option<Held>,
     ) -> anyhow::Result<Plan> {
         let request = Request {
-            lan_if: IfName::new("lan0").unwrap(),
-            phone_ip: phone_ip.parse().unwrap(),
+            link: Uplink::Lan {
+                interface: IfName::new("lan0").unwrap(),
+            },
+            phone_ip: Some(phone_ip.parse().unwrap()),
             tun: IfName::new(tun).unwrap(),
             exact_tun: true,
             mtu: 1400,
             router: lease.as_ref().map(|held| held.server_id),
             lease,
         };
-        let facts = Facts::gather(&self.kernel, &request.lan_if, &request.tun)?;
+        let lan_if = IfName::new("lan0").unwrap();
+        let facts = Facts::gather(&self.kernel, Some(&lan_if), &request.tun)?;
         let policy = Policy::load(&self.env.policy)?;
         Plan::build(SessionId::from_raw(session), request, &policy, &facts)
     }

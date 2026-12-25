@@ -5,7 +5,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Wrap};
-use routedroid_ipc::{ConnectionInfo, bytes};
+use routedroid_ipc::{ConnectionInfo, bytes, via};
 
 use super::rates;
 use crate::app::App;
@@ -80,7 +80,7 @@ fn details(connection: &ConnectionInfo) -> Vec<Line<'static>> {
                 network.phone_ip, network.host_ip, network.lan_prefix
             )
         }
-        None => "(not on the LAN yet)".into(),
+        None => "(no address yet)".into(),
     };
     vec![
         pair("phone", network, None),
@@ -88,7 +88,9 @@ fn details(connection: &ConnectionInfo) -> Vec<Line<'static>> {
             "link",
             format!(
                 "{} via {}   MTU {}",
-                connection.lan_if, connection.tun, connection.mtu
+                via(connection.lan_if.as_deref()),
+                connection.tun,
+                connection.mtu
             ),
             None,
         ),

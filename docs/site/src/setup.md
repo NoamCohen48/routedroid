@@ -21,6 +21,8 @@ It ends with what is left to do, usually just `routedroid start`. You don't need
 the helper checks the group database each time your daemon connects, so a group you joined a
 moment ago already counts.
 
+For [NAT mode](nat.md), run `sudo routedroid setup --nat`. On its own it chooses no LAN.
+
 Run it again any time. It changes only what isn't set up already.
 
 You can also skip this step. At a terminal, a `routedroid start` on a PC that isn't set up
@@ -45,6 +47,7 @@ Choose with flags instead of answering questions:
 | `--phone-addresses 192.168.1.200/29` | a block of addresses phones may take (repeatable) |
 | `-y`, `--yes` | take the default answers |
 | `--user NAME` | who will connect phones |
+| `--nat` | allow [NAT mode](nat.md), out of any interface; a `[nat]` already in the policy is kept |
 
 For example:
 

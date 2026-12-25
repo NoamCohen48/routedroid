@@ -12,8 +12,9 @@ fn record(id: u64) -> Record {
         session: SessionId::from_raw(id),
         tun: IfName::new("phone0").unwrap(),
         phone_ip: "10.0.0.5".parse().unwrap(),
-        lan_forwarding: Baseline::read(&lab.kernel, &[], &lan_if).unwrap(),
-        lan_if,
+        lan_forwarding: Some(Baseline::read(&lab.kernel, &[], &lan_if).unwrap()),
+        lan_if: Some(lan_if),
+        uplinks: Vec::new(),
         lease: Some(held("10.0.0.5")),
     }
 }

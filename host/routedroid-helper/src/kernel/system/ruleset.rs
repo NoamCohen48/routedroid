@@ -10,20 +10,38 @@
 //! forwards only because of Routedroid: everything the LAN sends through
 //! this host is then dropped unless it goes to a phone. Traffic from the LAN
 //! back to the LAN is a bridge's own (with `br_netfilter`), not a way in.
+//!
+//! A NAT phone's table differs only in what it forwards: out of its allowed
+//! interfaces, replies back, and a masquerade.
 
-use routedroid_helper_ipc::TUN_PREFIX;
+use routedroid_helper_ipc::{IfName, TUN_PREFIX};
 
-use crate::kernel::{Firewall, table_name};
+use crate::kernel::{Firewall, Via, table_name};
+
+mod nat;
 
 pub fn render(fw: &Firewall) -> String {
     let Firewall {
         tun,
-        lan_if,
+        via,
         phone_ip,
         host_ip,
         tag,
     } = fw;
     let table = table_name(tun);
+    // A NAT phone talks to this computer at whichever of its addresses.
+    let (to_host, forward, masquerade) = match via {
+        Via::Lan(lan_if) => (
+            format!(" ip daddr {host_ip}"),
+            lan_forward(fw, lan_if),
+            String::new(),
+        ),
+        Via::Nat(uplinks) => (
+            String::new(),
+            nat::forward(fw, uplinks),
+            nat::masquerade(*phone_ip),
+        ),
+    };
     format!(
         r#"create table inet {table} {{ comment "{tag}"; }}
 table inet {table} {{
@@ -33,17 +51,12 @@ table inet {table} {{
     }}
     chain input {{
         type filter hook input priority -10; policy accept;
-        iifname "{tun}" ip saddr {phone_ip} ip daddr {host_ip} counter accept
+        iifname "{tun}" ip saddr {phone_ip}{to_host} counter accept
         iifname "{tun}" counter drop
     }}
     chain forward {{
         type filter hook forward priority -10; policy accept;
-        iifname "{lan_if}" oifname "{tun}" udp sport 67 udp dport 68 counter drop
-        iifname "{tun}" udp sport 67 counter drop
-        iifname "{tun}" udp dport 67 counter drop
-        iifname "{tun}" oifname "{lan_if}" ip saddr {phone_ip} counter accept
-        iifname "{lan_if}" oifname "{tun}" ip daddr {phone_ip} counter accept
-        iifname "{tun}" counter drop
+{forward}        iifname "{tun}" counter drop
         oifname "{tun}" counter drop
     }}
     chain guard {{
@@ -58,70 +71,34 @@ table inet {table} {{
         oifname "{tun}" ip daddr {phone_ip} counter accept
         oifname "{tun}" meta nfproto ipv4 counter drop
     }}
-}}
+{masquerade}}}
 "#
     )
 }
 
-pub fn render_guard(fw: &Firewall, on: bool) -> String {
+fn lan_forward(fw: &Firewall, lan_if: &IfName) -> String {
+    let Firewall { tun, phone_ip, .. } = fw;
+    format!(
+        r#"        iifname "{lan_if}" oifname "{tun}" udp sport 67 udp dport 68 counter drop
+        iifname "{tun}" udp sport 67 counter drop
+        iifname "{tun}" udp dport 67 counter drop
+        iifname "{tun}" oifname "{lan_if}" ip saddr {phone_ip} counter accept
+        iifname "{lan_if}" oifname "{tun}" ip daddr {phone_ip} counter accept
+"#
+    )
+}
+
+pub fn render_guard(fw: &Firewall, guarded: &[IfName]) -> String {
     let table = table_name(&fw.tun);
-    let lan_if = &fw.lan_if;
     let mut script = format!("flush chain inet {table} guard\n");
-    if on {
+    for name in guarded {
         script += &format!(
-            "add rule inet {table} guard meta nfproto ipv4 iifname \"{lan_if}\" \
-             oifname != \"{TUN_PREFIX}*\" oifname != \"{lan_if}\" counter drop\n"
+            "add rule inet {table} guard meta nfproto ipv4 iifname \"{name}\" \
+             oifname != \"{TUN_PREFIX}*\" oifname != \"{name}\" counter drop\n"
         );
     }
     script
 }
 
 #[cfg(test)]
-mod tests {
-    use routedroid_helper_ipc::IfName;
-
-    use super::*;
-
-    fn firewall() -> Firewall {
-        Firewall {
-            tun: IfName::new("phone0").unwrap(),
-            lan_if: IfName::new("eno1").unwrap(),
-            phone_ip: "10.0.0.5".parse().unwrap(),
-            host_ip: "10.0.0.2".parse().unwrap(),
-            tag: "routedroid:00000000000000ab".into(),
-        }
-    }
-
-    #[test]
-    fn the_guard_is_replaced_as_a_whole() {
-        let off = "flush chain inet routedroid_phone0 guard\n";
-        assert_eq!(render_guard(&firewall(), false), off);
-        assert_eq!(
-            render_guard(&firewall(), true),
-            format!(
-                "{off}add rule inet routedroid_phone0 guard meta nfproto ipv4 iifname \"eno1\" \
-                 oifname != \"phone*\" oifname != \"eno1\" counter drop\n"
-            )
-        );
-    }
-
-    #[test]
-    fn creates_a_tagged_table_that_mentions_only_the_session() {
-        let rules = render(&firewall());
-        assert!(rules.starts_with(
-            "create table inet routedroid_phone0 { comment \"routedroid:00000000000000ab\"; }\n"
-        ));
-        assert_eq!(rules.matches("10.0.0.5").count(), 6);
-        assert!(rules.contains("iifname \"phone0\" ip saddr != 10.0.0.5 counter drop"));
-        let dhcp = rules
-            .find("udp sport 67 udp dport 68 counter drop")
-            .unwrap();
-        let forward = rules
-            .find("oifname \"phone0\" ip daddr 10.0.0.5 counter accept")
-            .unwrap();
-        assert!(
-            dhcp < forward,
-            "DHCP is dropped before forwarding is accepted"
-        );
-    }
-}
+mod tests;

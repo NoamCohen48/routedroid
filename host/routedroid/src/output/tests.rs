@@ -6,6 +6,7 @@ use super::*;
 fn the_network_line_names_address_dns_and_lease() {
     let mut network = NetworkInfo {
         phone_ip: Ipv4Addr::new(192, 168, 1, 50),
+        nat: false,
         host_ip: Ipv4Addr::new(192, 168, 1, 10),
         lan_prefix: 24,
         dns: vec![],

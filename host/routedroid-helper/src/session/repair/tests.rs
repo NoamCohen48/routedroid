@@ -11,12 +11,12 @@ fn start(lab: &Lab) -> Session<Fake> {
     Session::start(Arc::clone(&lab.env), plan).unwrap()
 }
 
-fn look(lab: &Lab, session: &Session<Fake>, guard: &mut Option<bool>) -> Health {
-    repair(&lab.kernel, session.plan(), session.lan_forwarding(), guard).unwrap()
+fn look(lab: &Lab, session: &Session<Fake>, watched: &mut Watched) -> Health {
+    repair(&lab.env, session.plan(), watched).unwrap()
 }
 
 fn check(lab: &Lab, session: &Session<Fake>) -> Health {
-    look(lab, session, &mut None)
+    look(lab, session, &mut Watched::new(session.record().clone()))
 }
 
 #[test]
@@ -85,9 +85,9 @@ fn the_guard_follows_who_turned_forwarding_on() {
     let guarded = || lab.kernel.lock().guarded.contains("routedroid_phone0");
     assert!(guarded(), "from the start");
     lab.kernel.lock().forward_everywhere();
-    let mut guard = Some(true);
-    look(&lab, &session, &mut guard);
-    assert!(!guarded() && guard == Some(false));
+    let mut watched = Watched::new(session.record().clone());
+    look(&lab, &session, &mut watched);
+    assert!(!guarded() && watched.guard == Some(Vec::new()));
 }
 
 #[test]

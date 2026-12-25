@@ -28,6 +28,8 @@ pub struct Interface {
     pub phone_addresses: Vec<Net>,
     /// The policy lets phones lease an address from the LAN's DHCP server.
     pub dhcp: bool,
+    /// The policy lets NAT phones leave through it.
+    pub nat: bool,
     /// `None` when a phone may join the LAN through it; otherwise why not.
     pub ineligible: Option<String>,
 }

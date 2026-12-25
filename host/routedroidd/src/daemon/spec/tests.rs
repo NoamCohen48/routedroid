@@ -4,6 +4,7 @@ fn request() -> StartRequest {
     StartRequest {
         serial: Some("R58M".into()),
         lan_if: Some("eno1".into()),
+        nat: false,
         phone_ip: Some(Ipv4Addr::new(192, 168, 1, 50)),
         tun: None,
         mtu: None,
@@ -46,7 +47,7 @@ fn bad_names_are_usage_errors() {
             lan_if: Some("phone0".into()),
             ..request()
         },
-        "not a LAN interface",
+        "not a network interface",
     );
     refused(
         StartRequest {
@@ -132,3 +133,5 @@ fn transport_rule_applies_before_anything_else() {
     };
     assert_eq!(refused(network, "network ADB"), Kind::Transport);
 }
+
+mod nat;

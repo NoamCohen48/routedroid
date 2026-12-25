@@ -13,7 +13,7 @@ use crate::form::{Field, StartForm};
 const WIDTH: u16 = 64;
 
 pub fn start_form(frame: &mut Frame, form: &StartForm) {
-    let area = centered(frame.area(), WIDTH, cells(Field::ALL.len()) * 2 + 3);
+    let area = centered(frame.area(), WIDTH, cells(Field::ALL.len()) * 2 + 2);
     let mut lines = Vec::new();
     let mut cursor = None;
     for field in Field::ALL {
@@ -24,12 +24,18 @@ pub fn start_form(frame: &mut Frame, form: &StartForm) {
         } else {
             Style::new()
         };
+        // One row, so that the form still fits 24.
+        if field == Field::Nat {
+            let text = format!("{marker}{} {}", form.shown(field), form.label(field));
+            lines.push(Line::from(Span::styled(text, style)));
+            continue;
+        }
         lines.push(Line::from(Span::styled(
-            format!("{marker}{}", field.label()),
+            format!("{marker}{}", form.label(field)),
             style,
         )));
         let mut value = format!("  {}", form.shown(field));
-        if field == Field::LanIf && !form.choices.is_empty() {
+        if field == Field::LanIf && !form.nat && !form.choices.is_empty() {
             value = format!(
                 "  ‹ {} ›  ({} allowed)",
                 form.shown(field),
@@ -83,3 +89,6 @@ fn centered(area: Rect, width: u16, height: u16) -> Rect {
         .areas(horizontal);
     rect
 }
+
+#[cfg(test)]
+mod tests;

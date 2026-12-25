@@ -1,5 +1,7 @@
 # Addresses, DNS and egress
 
+This page is about LAN mode, the default. [NAT mode](nat.md) has its own rules.
+
 ## Addresses
 
 **Leased.** Without `--phone-ip`, the helper leases an address for the phone from the LAN's
@@ -38,7 +40,7 @@ nothing else.
 The phone cannot reach the PC's other interfaces, other phones, or addresses it was not
 given.
 
-There is no NAT: on the LAN, the phone's packets carry its own address.
+LAN mode does no NAT: on the LAN, the phone's packets carry its own address.
 
 ## Watching packets
 

@@ -21,6 +21,9 @@ pub struct Phone {
     pub auto: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lan_if: Option<String>,
+    /// Connect through NAT, as `start`'s `nat`; never with `lan_if`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nat: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone_ip: Option<Ipv4Addr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,4 +47,9 @@ pub fn label(serial: &str, name: Option<&str>) -> String {
         Some(name) => format!("{name} ({serial})"),
         None => serial.to_string(),
     }
+}
+
+/// How a connection reaches the network: "eno1", or "NAT".
+pub fn via(lan_if: Option<&str>) -> &str {
+    lan_if.unwrap_or("NAT")
 }

@@ -79,6 +79,10 @@ impl Kernel for System {
         Ok(device)
     }
 
+    fn add_address(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        link::add_address(index, addr)
+    }
+
     fn add_route(&self, route: &HostRoute) -> Result<()> {
         route::add(route)
     }
@@ -111,8 +115,8 @@ impl Kernel for System {
         nft::create(&self.nft, firewall)
     }
 
-    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()> {
-        nft::set_guard(&self.nft, firewall, on)
+    fn set_guard(&self, firewall: &Firewall, guarded: &[IfName]) -> Result<()> {
+        nft::set_guard(&self.nft, firewall, guarded)
     }
 
     fn nft_table(&self, name: &str) -> Result<Option<NftTable>> {

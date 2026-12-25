@@ -38,7 +38,7 @@ pub fn missing(
     if enabled == Some(false) {
         return Some("the daemon is not enabled".into());
     }
-    let allowed = |list: &[InterfaceInfo]| list.iter().any(|i| i.ineligible.is_none());
+    let allowed = |list: &[InterfaceInfo]| list.iter().any(|i| i.ineligible.is_none() || i.nat);
     match interfaces {
         Some(list) if !allowed(list) => Some("no interface may carry phones yet".into()),
         _ => None,

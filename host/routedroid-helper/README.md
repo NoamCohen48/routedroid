@@ -64,4 +64,5 @@ integration-tests/helper/kill-matrix.sh userns
 | `kill-matrix.sh` | SIGKILL of the helper after every step of a session's start and end, and of the client: cleanup returns the kernel to where it was. `sudo kill-matrix.sh systemd LAN_IF PHONE_IP` does the same with the installed units |
 | `multi-session.sh` | two phones on one LAN, phones kept apart, names and addresses in use, another user's phones, one session's death, a lost record |
 | `host-changes.sh` | ARP and forwarding for nobody but the phone, Docker starting meanwhile, addresses and cables that come and go |
+| `nat-session.sh` | NAT: out of two interfaces and not a third, one that comes up later, two phones, the LAN kept out |
 | `dhcp-session.sh` | against dnsmasq: lease, renewal, release, conflicts, refusals, a stop while leasing, egress through the LAN's router, the interface vanishing. `RENEW=0` skips a 70 s wait |

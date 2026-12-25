@@ -125,6 +125,7 @@ fn request(serial: &str, phone_ip: [u8; 4]) -> StartRequest {
     StartRequest {
         serial: Some(serial.into()),
         lan_if: Some("lan0".into()),
+        nat: false,
         phone_ip: Some(Ipv4Addr::from(phone_ip)),
         tun: None,
         mtu: None,

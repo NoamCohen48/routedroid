@@ -14,14 +14,19 @@ pub struct Options {
     /// default the remembered one, else the one the policy allows.
     #[arg(long)]
     pub lan_if: Option<String>,
-    /// Address the phone gets on that LAN; leased by DHCP when left out.
+    /// Instead of joining a LAN, share this computer's connections through
+    /// NAT, out of any interface the policy allows.
+    #[arg(long, conflicts_with = "lan_if")]
+    pub nat: bool,
+    /// Address the phone gets: on the LAN, leased by DHCP when left out; with
+    /// NAT, a free one of the NAT subnet.
     #[arg(long)]
     pub phone_ip: Option<Ipv4Addr>,
     /// Packet MTU offered to the phone.
     #[arg(long)]
     pub mtu: Option<u32>,
     /// DNS server for the phone (repeatable); by default the lease's servers,
-    /// else the LAN's gateway.
+    /// else the LAN's gateway; with NAT, this computer's servers.
     #[arg(long = "dns", conflicts_with = "no_dns")]
     pub dns: Vec<Ipv4Addr>,
     /// Give the phone no DNS server at all.
@@ -48,7 +53,18 @@ impl Options {
 
     /// `phone` with every option given here in place of its own.
     pub fn onto(&self, mut phone: Phone) -> Phone {
-        phone.lan_if = self.lan_if.clone().or(phone.lan_if);
+        // Choosing one way drops the other, and the address that went with it.
+        if let Some(lan_if) = &self.lan_if {
+            if std::mem::take(&mut phone.nat) {
+                phone.phone_ip = None;
+            }
+            phone.lan_if = Some(lan_if.clone());
+        } else if self.nat {
+            if !std::mem::replace(&mut phone.nat, true) {
+                phone.phone_ip = None;
+            }
+            phone.lan_if = None;
+        }
         phone.phone_ip = self.phone_ip.or(phone.phone_ip);
         phone.mtu = self.mtu.or(phone.mtu);
         phone.dns = self.dns().or(phone.dns);
@@ -87,6 +103,7 @@ impl Attach {
         StartRequest {
             serial,
             lan_if: self.options.lan_if.clone(),
+            nat: self.options.nat,
             phone_ip: self.options.phone_ip,
             tun: self.tun.clone(),
             mtu: self.options.mtu,
@@ -106,3 +123,6 @@ impl Attach {
 pub fn whole_secs(wait: Duration) -> u64 {
     wait.as_secs() + u64::from(wait.subsec_nanos() > 0)
 }
+
+#[cfg(test)]
+mod tests;

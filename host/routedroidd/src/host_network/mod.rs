@@ -10,6 +10,7 @@ mod gateway;
 mod helper;
 mod interfaces;
 mod relay;
+mod resolvers;
 mod start;
 
 pub use client::HostNetwork;
@@ -18,5 +19,6 @@ pub use gateway::default_gateway;
 pub use helper::connect;
 pub use interfaces::interfaces;
 pub use relay::HelperEvent;
+pub use resolvers::host_resolvers;
 pub use routedroid_helper_ipc::DEFAULT_SOCKET;
 pub use start::Wanted;

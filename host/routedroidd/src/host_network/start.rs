@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::bail;
-use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName, Reply, Request, SeqPacket};
+use routedroid_helper_ipc::{DeviceId, ErrorCode, IfName, Reply, Request, SeqPacket, Uplink};
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -21,8 +21,8 @@ const START_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// What a connection wants of the host.
 pub struct Wanted {
-    pub lan_if: IfName,
-    /// `None` leases one.
+    pub link: Uplink,
+    /// `None` leases one on a LAN, or takes one of the NAT subnet.
     pub phone_ip: Option<Ipv4Addr>,
     pub device: DeviceId,
     pub tun: IfName,
@@ -42,7 +42,7 @@ impl HostNetwork {
     ) -> Result<Option<Self>> {
         let conn = helper::connect(socket).await?;
         let start = Request::Start {
-            lan_if: wanted.lan_if,
+            link: wanted.link,
             phone_ip: wanted.phone_ip,
             device: wanted.device,
             tun: wanted.tun,

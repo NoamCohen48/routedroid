@@ -1,3 +1,5 @@
+mod nat;
+
 use super::*;
 use crate::doctor::cleanup;
 use crate::kernel::fake::Fake;
@@ -161,7 +163,7 @@ fn foreign_objects_with_our_names_are_never_touched() {
     let lab = Lab::new();
     let foreign = crate::kernel::Firewall {
         tun: routedroid_helper_ipc::IfName::new("phone0").unwrap(),
-        lan_if: routedroid_helper_ipc::IfName::new("lan0").unwrap(),
+        via: crate::kernel::Via::Lan(routedroid_helper_ipc::IfName::new("lan0").unwrap()),
         phone_ip: "10.0.0.99".parse().unwrap(),
         host_ip: "10.0.0.2".parse().unwrap(),
         tag: "someone-else".into(),

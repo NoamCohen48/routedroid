@@ -5,13 +5,16 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use routedroid_helper_ipc::{IfName, MTU_RANGE, TUN_PREFIX};
+use routedroid_helper_ipc::{IfName, MTU_RANGE, TUN_PREFIX, Uplink};
 use routedroid_ipc::{DnsChoice, StartRequest};
 use routedroid_proto::frame::DEFAULT_MTU;
 use routedroid_proto::messages::is_unicast_host;
 
 use crate::device::Transport;
 use crate::fault::{Fault, Kind, Result};
+
+mod link;
+pub use link::{parse as link_of, wire};
 
 /// How long the app has to dial in after launch, unless the client says.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
@@ -26,8 +29,9 @@ const MAX_DNS: usize = 4;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartSpec {
     pub serial: String,
-    pub lan_if: IfName,
-    /// `None` leases one from the LAN's DHCP server.
+    pub link: Uplink,
+    /// `None` leases one from the LAN's DHCP server, or takes one of the
+    /// NAT subnet.
     pub phone_ip: Option<Ipv4Addr>,
     pub tun: Option<IfName>,
     pub mtu: u32,
@@ -45,16 +49,9 @@ impl StartSpec {
     /// `request` has its serial and LAN filled in (see `resolve`).
     pub fn parse(request: StartRequest) -> Result<Self> {
         let serial = request.serial.ok_or_else(|| usage("which phone?"))?;
-        let lan_if = request
-            .lan_if
-            .ok_or_else(|| usage("which LAN interface?"))?;
         Transport::check(&serial, request.allow_network_adb)?;
-        let lan_if = IfName::new(&lan_if).map_err(|e| usage(format!("lan_if: {e}")))?;
-        if lan_if.as_str().starts_with(TUN_PREFIX) {
-            return Err(usage(format!(
-                "{lan_if} is a phone's TUN, not a LAN interface"
-            )));
-        }
+        let link = link_of(request.lan_if.as_deref(), request.nat)?
+            .ok_or_else(|| usage("which LAN interface?"))?;
         let tun = request.tun.as_deref().map(tun_name).transpose()?;
         let phone_ip = request.phone_ip;
         if let Some(ip) = phone_ip
@@ -78,7 +75,7 @@ impl StartSpec {
             });
         Ok(Self {
             serial,
-            lan_if,
+            link,
             phone_ip,
             tun,
             mtu,
@@ -94,7 +91,7 @@ impl StartSpec {
 #[derive(Debug)]
 pub struct ConnectionSpec {
     pub serial: String,
-    pub lan_if: IfName,
+    pub link: Uplink,
     /// The requested address; `None` while (and after) leasing one.
     pub phone_ip: Option<Ipv4Addr>,
     /// The TUN to ask for, and whether only that one will do.
@@ -115,7 +112,7 @@ impl ConnectionSpec {
             .map_or(0, |since| since.as_secs());
         Self {
             serial: start.serial,
-            lan_if: start.lan_if,
+            link: start.link,
             phone_ip: start.phone_ip,
             exact_tun: start.tun.is_some(),
             tun,

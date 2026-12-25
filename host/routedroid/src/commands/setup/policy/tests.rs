@@ -96,19 +96,41 @@ fn applying_says_what_changed_and_only_once() {
     let shown = path.display();
     let dhcp = choice("eno1", true, &[]);
     assert_eq!(
-        apply(&path, &dhcp).unwrap().unwrap(),
-        format!("let phones join through eno1 (DHCP) in {shown}")
+        apply(&path, Some(&dhcp), false).unwrap(),
+        [format!("let phones join through eno1 (DHCP) in {shown}")]
     );
-    assert_eq!(apply(&path, &dhcp).unwrap(), None, "already so");
+    assert!(
+        apply(&path, Some(&dhcp), false).unwrap().is_empty(),
+        "already so"
+    );
     let fixed = choice("eno1", false, &["192.168.1.200/29"]);
     assert_eq!(
-        apply(&path, &fixed).unwrap().unwrap(),
-        format!(
+        apply(&path, Some(&fixed), false).unwrap(),
+        [format!(
             "let phones join through eno1 (192.168.1.200/29) in {shown} (the old one is {shown}.bak)"
-        )
+        )]
     );
     fs::write(&path, "nonsense = [").unwrap();
-    let broken = apply(&path, &dhcp).unwrap_err();
+    let broken = apply(&path, Some(&dhcp), false).unwrap_err();
     assert!(format!("{broken:#}").contains("cannot be read; fix it, or move it away"));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nat_is_added_beside_the_lans() {
+    let lan = "[[interface]]\nname = \"eno1\"\ndhcp = true\n";
+    let mut file = PolicyFile::parse(lan).unwrap();
+    assert!(file.allow_nat());
+    assert!(!file.allow_nat(), "already so");
+    let text = file.render();
+    assert!(text.contains("name = \"eno1\""), "{text}");
+    assert!(text.ends_with("\n[nat]\ninterfaces = [\"*\"]\n"), "{text}");
+}
+
+#[test]
+fn a_nat_section_written_by_hand_is_kept() {
+    let nat = "\n[nat]\ninterfaces = [\"wg0\"]\nsubnet = \"10.9.0.0/24\"\n";
+    let mut file = PolicyFile::parse(nat).unwrap();
+    assert!(!file.allow_nat(), "not widened");
+    assert!(file.render().ends_with(nat));
 }

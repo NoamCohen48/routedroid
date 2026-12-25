@@ -1,14 +1,21 @@
 //! The host network moves under a session: an address is renewed, a cable
-//! replugged, forwarding taken over. The kernel then drops routes and proxy
-//! ARP entries that depended on it. [`repair`] puts back exactly what the
-//! session made, so undo needs to know nothing new.
+//! replugged, a VPN comes up, forwarding is taken over. The kernel then
+//! drops routes and proxy ARP entries that depended on it. [`repair`] puts
+//! back exactly what the session made, and claims a NAT phone's new ways out
+//! in its record, so undo needs to know nothing else.
+
+use std::net::Ipv4Addr;
 
 use anyhow::Result;
+use routedroid_helper_ipc::IfName;
 use tracing::info;
 
-use crate::forwarding::Baseline;
-use crate::kernel::{HostRoute, Kernel, Link};
-use crate::plan::Plan;
+use crate::env::Env;
+use crate::forwarding;
+use crate::kernel::{Egress, HostRoute, Kernel, Link};
+use crate::plan::{Path, Plan};
+use crate::policy::Uplinks;
+use crate::records::{Record, Records};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
@@ -19,27 +26,75 @@ pub enum Health {
     Moved(String),
 }
 
-/// Idempotent. `guard` is what the firewall's guard was last set to.
-pub fn repair(
-    kernel: &impl Kernel,
-    plan: &Plan,
-    lan_forwarding: &Baseline,
-    guard: &mut Option<bool>,
-) -> Result<Health> {
-    let request = plan.request();
-    let (lan_if, phone_ip) = (&request.lan_if, request.phone_ip);
-    let wanted = lan_forwarding.is_ours(kernel)?;
-    if *guard != Some(wanted) {
-        kernel.set_guard(&plan.firewall(), wanted)?;
-        *guard = Some(wanted);
-        info!(%lan_if, on = wanted, "LAN forwarding guard");
-    }
+/// What the watcher remembers between looks.
+#[derive(Debug, Clone)]
+pub struct Watched {
+    pub record: Record,
+    /// What the firewall's guard was last set to.
+    pub guard: Option<Vec<IfName>>,
+}
 
+impl Watched {
+    pub fn new(record: Record) -> Self {
+        Self {
+            record,
+            guard: None,
+        }
+    }
+}
+
+/// Idempotent.
+pub fn repair<K: Kernel>(env: &Env<K>, plan: &Plan, watched: &mut Watched) -> Result<Health> {
+    let kernel = &env.kernel;
+    if let Path::Nat { uplinks, .. } = plan.path() {
+        follow(env, uplinks, &mut watched.record)?;
+    }
+    let wanted = forwarding::guarded(kernel, &watched.record)?;
+    if watched.guard.as_ref() != Some(&wanted) {
+        kernel.set_guard(&plan.firewall(), &wanted)?;
+        info!(on = ?wanted, "forwarding guard");
+        watched.guard = Some(wanted);
+    }
+    match plan.path() {
+        Path::Lan { lan_if, egress } => lan(kernel, plan, lan_if, egress),
+        Path::Nat { .. } => {
+            route(kernel, plan, plan.phone_ip())?;
+            Ok(Health::Good)
+        }
+    }
+}
+
+/// Claim the ways out that appeared, and keep them all forwarding: a
+/// recreated interface starts over.
+fn follow<K: Kernel>(env: &Env<K>, uplinks: &Uplinks, record: &mut Record) -> Result<()> {
+    let kernel = &env.kernel;
+    let present = forwarding::present(kernel, uplinks)?;
+    if present.iter().any(|name| !record.claimed(name)) {
+        let records = Records::lock(&env.state_dir)?;
+        // Otherwise it is being undone: nothing may be claimed any more.
+        if !records.contains(record.session) {
+            return Ok(());
+        }
+        let mut others = records.readable()?;
+        others.retain(|r| r.session != record.session);
+        let mut next = record.clone();
+        forwarding::claim(kernel, &others, &mut next.uplinks, uplinks)?;
+        records.write(&next)?;
+        *record = next;
+    }
+    for name in present {
+        forwarding::turn_on(kernel, &name)?;
+    }
+    Ok(())
+}
+
+fn lan(kernel: &impl Kernel, plan: &Plan, lan_if: &IfName, egress: &Egress) -> Result<Health> {
+    let phone_ip = plan.phone_ip();
     // The keeper's socket reports an interface that went away.
     let Some(lan) = kernel.link(lan_if)?.filter(|lan| lan.up) else {
         return Ok(Health::Waiting);
     };
-    if kernel.restore_egress(plan.egress(), lan.index)? {
+    if kernel.restore_egress(egress, lan.index)? {
         info!(phone = %phone_ip, "egress restored");
     }
     let mut proxies = kernel.proxies()?.into_iter();
@@ -60,8 +115,13 @@ pub fn repair(
             )),
         });
     }
+    route(kernel, plan, phone_ip)?;
+    Ok(Health::Good)
+}
+
+fn route(kernel: &impl Kernel, plan: &Plan, phone_ip: Ipv4Addr) -> Result<()> {
     let ours = |link: &Link| link.alias == Some(plan.session().tag());
-    if let Some(tun) = kernel.link(&request.tun)?.filter(ours) {
+    if let Some(tun) = kernel.link(&plan.request().tun)?.filter(ours) {
         let route = HostRoute {
             dst: phone_ip,
             oif: tun.index,
@@ -72,7 +132,7 @@ pub fn repair(
             info!(phone = %phone_ip, "route restored");
         }
     }
-    Ok(Health::Good)
+    Ok(())
 }
 
 #[cfg(test)]

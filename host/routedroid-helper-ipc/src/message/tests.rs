@@ -8,7 +8,9 @@ fn device() -> DeviceId {
 #[test]
 fn wire_shape_is_stable() {
     let start = Request::Start {
-        lan_if: IfName::new("eno1").unwrap(),
+        link: Uplink::Lan {
+            interface: IfName::new("eno1").unwrap(),
+        },
         phone_ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
         device: device(),
         tun: IfName::new("phone0").unwrap(),
@@ -18,7 +20,7 @@ fn wire_shape_is_stable() {
     assert_eq!(
         serde_json::to_string(&start).unwrap(),
         concat!(
-            r#"{"type":"start","lan_if":"eno1","phone_ip":"10.0.0.5","#,
+            r#"{"type":"start","link":{"mode":"lan","interface":"eno1"},"phone_ip":"10.0.0.5","#,
             r#""device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#
         )
     );
@@ -45,6 +47,7 @@ fn wire_shape_is_stable() {
             default_route: true,
             phone_addresses: vec![],
             dhcp: false,
+            nat: true,
             ineligible: Some("not in the policy".into()),
         }],
     };
@@ -53,14 +56,14 @@ fn wire_shape_is_stable() {
         concat!(
             r#"{"type":"interfaces","interfaces":[{"name":"eno1","up":true,"#,
             r#""addresses":[{"address":"10.0.0.2","prefix":24}],"default_route":true,"#,
-            r#""phone_addresses":[],"dhcp":false,"ineligible":"not in the policy"}]}"#
+            r#""phone_addresses":[],"dhcp":false,"nat":true,"ineligible":"not in the policy"}]}"#
         )
     );
 }
 
 #[test]
 fn a_leased_start_and_its_replies() {
-    let start = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
+    let start = r#"{"type":"start","link":{"mode":"nat"},"phone_ip":null,"device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     let Request::Start { phone_ip, .. } = serde_json::from_str(start).unwrap() else {
         panic!("not a start")
     };
@@ -93,14 +96,14 @@ fn a_leased_start_and_its_replies() {
 #[test]
 fn unknown_fields_and_bad_names_are_refused() {
     // A typo'd field is a precise error, not a silently ignored one.
-    let typo = r#"{"type":"start","lan_if":"eno1","phoneip":"10.0.0.5","device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
+    let typo = r#"{"type":"start","link":{"mode":"lan","interface":"eno1"},"phoneip":"10.0.0.5","device":"caf60be925035877","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     let error = serde_json::from_str::<Request>(typo)
         .unwrap_err()
         .to_string();
     assert!(error.contains("phoneip"), "{error}");
-    let bad_tun = r#"{"type":"start","lan_if":"eno1","phone_ip":"10.0.0.5","device":"caf60be925035877","tun":"../x","mtu":1400}"#;
+    let bad_tun = r#"{"type":"start","link":{"mode":"lan","interface":"eno1"},"phone_ip":"10.0.0.5","device":"caf60be925035877","tun":"../x","mtu":1400}"#;
     assert!(serde_json::from_str::<Request>(bad_tun).is_err());
-    let bad_device = r#"{"type":"start","lan_if":"eno1","phone_ip":null,"device":"emulator-5554","tun":"phone0","exact_tun":false,"mtu":1400}"#;
+    let bad_device = r#"{"type":"start","link":{"mode":"nat"},"phone_ip":null,"device":"emulator-5554","tun":"phone0","exact_tun":false,"mtu":1400}"#;
     assert!(serde_json::from_str::<Request>(bad_device).is_err());
 }
 

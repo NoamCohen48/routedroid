@@ -104,14 +104,25 @@ fn policy(interfaces: &[InterfaceInfo]) -> Check {
             }
         })
         .collect();
-    if allowed.is_empty() {
+    let out: Vec<&str> = interfaces
+        .iter()
+        .filter(|i| i.nat)
+        .map(|i| i.name.as_str())
+        .collect();
+    let mut ways = Vec::new();
+    if !allowed.is_empty() {
+        ways.push(format!("phones may join through {}", allowed.join(", ")));
+    }
+    if !out.is_empty() {
+        ways.push(format!("NAT may go out of {}", out.join(", ")));
+    }
+    if ways.is_empty() {
         let detail = "no interface may carry phones: allow one with `sudo routedroid setup` \
                       (or in /etc/routedroid/helper.toml; `routedroid interfaces` says why \
                       each is refused)";
         Check::new("policy", CheckStatus::Fail, detail)
     } else {
-        let detail = format!("phones may join through {}", allowed.join(", "));
-        Check::new("policy", CheckStatus::Ok, detail)
+        Check::new("policy", CheckStatus::Ok, ways.join("; "))
     }
 }
 

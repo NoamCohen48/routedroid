@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use clap::Args;
-use routedroid_ipc::{Calls, Client, Phone, Request, Response};
+use routedroid_ipc::{Calls, Client, Phone, Request, Response, via};
 
 use super::answer;
 use super::options::Options;
@@ -36,7 +36,7 @@ pub async fn list(client: &Client, json: bool) -> Result<i32> {
             "NAME",
             "SERIAL",
             "WHEN_PLUGGED_IN",
-            "LAN_IF",
+            "VIA",
             "ADDRESS",
         ])];
         rows.extend(phones.iter().map(row));
@@ -56,10 +56,14 @@ fn row(phone: &Phone) -> Vec<String> {
             "wait to be asked"
         }
         .into(),
-        phone.lan_if.clone().unwrap_or_else(dash),
-        phone
-            .phone_ip
-            .map_or_else(|| "DHCP".into(), |ip| ip.to_string()),
+        match (phone.lan_if.as_deref(), phone.nat) {
+            (None, false) => dash(),
+            (lan_if, _) => via(lan_if).into(),
+        },
+        phone.phone_ip.map_or_else(
+            || if phone.nat { "auto" } else { "DHCP" }.into(),
+            |ip| ip.to_string(),
+        ),
     ]
 }
 

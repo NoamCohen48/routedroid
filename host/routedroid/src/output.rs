@@ -45,9 +45,11 @@ pub fn network_line(network: &NetworkInfo) -> String {
         phone_ip,
         host_ip,
         lan_prefix,
+        nat,
         ..
     } = network;
-    let mut line = format!("phone is {phone_ip} on the LAN (host {host_ip}/{lan_prefix})");
+    let place = if *nat { "behind NAT" } else { "on the LAN" };
+    let mut line = format!("phone is {phone_ip} {place} (host {host_ip}/{lan_prefix})");
     line += &match network.dns.as_slice() {
         [] => ", no DNS".to_string(),
         dns => {

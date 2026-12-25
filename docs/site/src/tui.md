@@ -31,6 +31,7 @@ kept, so Esc or a failed start loses nothing.
 
 | Field | Means |
 |---|---|
+| NAT | Space ticks it: use [NAT](nat.md) instead of joining a LAN. |
 | LAN interface | picked with ← / → from the interfaces the policy allows; empty: the one allowed |
 | Phone IP | a chosen address; empty: leased by DHCP. The allowed blocks are shown beside it |
 | DNS | servers separated by commas, or `none`; empty: the default |

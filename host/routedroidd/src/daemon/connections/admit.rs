@@ -5,6 +5,7 @@
 
 use std::net::Ipv4Addr;
 
+use routedroid_helper_ipc::Uplink;
 use routedroid_ipc::InterfaceInfo;
 
 use super::{DeviceConnections, usage};
@@ -42,8 +43,22 @@ impl DeviceConnections {
 /// The helper still has the last word: if it could not be asked
 /// (`interfaces` is `None`), the start goes ahead and it decides.
 pub(super) fn check_policy(interfaces: Option<&[InterfaceInfo]>, start: &StartSpec) -> Result<()> {
-    let refused = interfaces.and_then(|i| refusal(i, start.lan_if.as_str(), start.phone_ip));
+    let refused = interfaces.and_then(|links| match &start.link {
+        Uplink::Lan { interface } => refusal(links, interface.as_str(), start.phone_ip),
+        Uplink::Nat => nat_refusal(links),
+    });
     refused.map_or(Ok(()), |refusal| Err(usage(refusal)))
+}
+
+/// Why the helper would refuse a NAT phone, if it would.
+fn nat_refusal(interfaces: &[InterfaceInfo]) -> Option<String> {
+    let allowed = interfaces.iter().any(|i| i.nat);
+    (!allowed).then(|| {
+        format!(
+            "the policy allows NAT out of no interface here: run `sudo routedroid setup --nat`, \
+             or see [nat] in {POLICY}"
+        )
+    })
 }
 
 /// Why the helper would refuse a phone on `lan_if` (as `phone_ip`, or by

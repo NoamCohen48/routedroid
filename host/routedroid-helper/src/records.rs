@@ -30,9 +30,35 @@ pub struct Record {
     pub session: SessionId,
     pub tun: IfName,
     pub phone_ip: Ipv4Addr,
-    pub lan_if: IfName,
-    pub lan_forwarding: Baseline,
+    /// The LAN and its forwarding before; `None` for a NAT phone.
+    pub lan_if: Option<IfName>,
+    pub lan_forwarding: Option<Baseline>,
+    /// The interfaces a NAT phone's session turned forwarding on for. New
+    /// ones are added as they appear.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uplinks: Vec<Claim>,
     pub lease: Option<Held>,
+}
+
+/// An interface whose forwarding a session uses, and how it was before.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Claim {
+    pub interface: IfName,
+    pub before: Baseline,
+}
+
+impl Record {
+    /// Every interface whose forwarding this session holds.
+    pub fn claims(&self) -> impl Iterator<Item = (&IfName, &Baseline)> {
+        let lan = self.lan_if.as_ref().zip(self.lan_forwarding.as_ref());
+        let uplinks = self.uplinks.iter().map(|c| (&c.interface, &c.before));
+        lan.into_iter().chain(uplinks)
+    }
+
+    pub fn claimed(&self, interface: &IfName) -> bool {
+        self.claims().any(|(name, _)| name == interface)
+    }
 }
 
 /// The locked directory. Locking blocks: holders keep it for a moment.
@@ -107,6 +133,10 @@ impl Records {
         serde_json::to_writer(&mut file, record)
             .with_context(|| format!("write {}", tmp.display()))?;
         fs::rename(&tmp, &path).with_context(|| format!("rename {}", tmp.display()))
+    }
+
+    pub fn get(&self, session: SessionId) -> Result<Record> {
+        read(&self.path(session))
     }
 
     pub fn contains(&self, session: SessionId) -> bool {

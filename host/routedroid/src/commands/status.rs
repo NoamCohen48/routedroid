@@ -1,7 +1,7 @@
 //! `routedroid status`: the daemon's live device connections.
 
 use anyhow::Result;
-use routedroid_ipc::{Client, ConnectionInfo, Request, Response};
+use routedroid_ipc::{Client, ConnectionInfo, Request, Response, via};
 
 use super::answer;
 use crate::output::{bytes, header, lease_left, now, print_json, print_table};
@@ -24,7 +24,7 @@ pub async fn run(client: &Client, phone: Option<String>, json: bool) -> Result<i
             "NAME",
             "PHONE_IP",
             "ADDRESS",
-            "LAN_IF",
+            "VIA",
             "TUN",
             "STATE",
             "TO_PHONE",
@@ -53,7 +53,7 @@ fn row(connection: &ConnectionInfo, now: u64) -> Vec<String> {
         connection.name.clone().unwrap_or_else(|| "-".into()),
         phone_ip.unwrap_or_else(|| "-".into()),
         address.unwrap_or_else(|| "-".into()),
-        connection.lan_if.clone(),
+        via(connection.lan_if.as_deref()).into(),
         connection.tun.clone(),
         connection.state.to_string(),
         bytes(traffic.bytes_to_phone),

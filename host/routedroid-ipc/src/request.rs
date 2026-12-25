@@ -56,10 +56,16 @@ pub struct StartRequest {
     /// A serial or a remembered name; `None` picks the one phone attached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial: Option<String>,
-    /// `None`: the phone's remembered one, else the one the policy allows.
+    /// Join the LAN of this interface. `None` without `nat`: what the phone
+    /// remembers, else the one interface the policy allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lan_if: Option<String>,
-    /// The phone's LAN address; `None` leases one from the LAN's DHCP server.
+    /// Instead of joining a LAN, share the host's connections through NAT.
+    /// Never together with `lan_if`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nat: bool,
+    /// The phone's address; `None` leases one from the LAN's DHCP server, or
+    /// takes a free one of the NAT subnet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phone_ip: Option<Ipv4Addr>,
     /// TUN name; the daemon picks a free `phoneN` when absent.
@@ -87,7 +93,8 @@ pub struct StartRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DnsChoice {
-    /// The DHCP lease's servers, else the LAN's default gateway.
+    /// The DHCP lease's servers, else the LAN's default gateway; with NAT,
+    /// the host's own DNS servers.
     #[default]
     Auto,
     /// No DNS: the phone resolves nothing through the VPN.

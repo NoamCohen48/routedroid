@@ -31,6 +31,7 @@ pub use connections::DeviceConnections;
 pub use devices::{AttachedDevices, Snapshot};
 pub use events::EventBus;
 pub use phones::{Phones, default_path as default_phones_path};
+pub use spec::wire;
 
 #[derive(Clone)]
 pub struct Daemon {

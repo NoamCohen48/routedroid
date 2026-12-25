@@ -20,6 +20,7 @@ fn link(name: &str, ineligible: Option<&str>) -> InterfaceInfo {
         default_route: false,
         phone_addresses: vec![],
         dhcp: true,
+        nat: false,
         ineligible: ineligible.map(Into::into),
     }
 }
@@ -39,6 +40,7 @@ fn bare() -> StartRequest {
     StartRequest {
         serial: None,
         lan_if: None,
+        nat: false,
         phone_ip: None,
         tun: None,
         mtu: None,
@@ -162,3 +164,5 @@ fn nothing_to_pick_says_what_to_do() {
     world.interfaces = None;
     assert!(world.resolve(bare()).unwrap_err().contains("--lan-if"));
 }
+
+mod nat;

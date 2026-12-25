@@ -9,3 +9,10 @@
 # name = "eno1"
 # phone_addresses = ["192.168.1.200/29"]
 # dhcp = true
+#
+# To let phones use NAT instead (`routedroid start --nat`): their traffic is
+# masqueraded out of the interfaces listed ("*": any of this computer's).
+#
+# [nat]
+# interfaces = ["*"]
+# subnet = "10.82.0.0/24"

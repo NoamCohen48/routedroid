@@ -6,6 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use routedroid_helper_ipc::IfName;
 use serde::Deserialize;
 
 use super::{command, ruleset};
@@ -18,8 +19,8 @@ pub fn create(nft: &Path, firewall: &Firewall) -> Result<()> {
     command::run(nft, &["-f", "-"], Some(&ruleset::render(firewall)), TIMEOUT).map(drop)
 }
 
-pub fn set_guard(nft: &Path, firewall: &Firewall, on: bool) -> Result<()> {
-    let script = ruleset::render_guard(firewall, on);
+pub fn set_guard(nft: &Path, firewall: &Firewall, guarded: &[IfName]) -> Result<()> {
+    let script = ruleset::render_guard(firewall, guarded);
     command::run(nft, &["-f", "-"], Some(&script), TIMEOUT).map(drop)
 }
 

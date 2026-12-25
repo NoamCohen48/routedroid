@@ -1,7 +1,7 @@
 # The helper policy
 
-`/etc/routedroid/helper.toml` says which LAN interfaces may carry phones, and which
-addresses phones may take there. The root helper reads it on every start, and no client can
+`/etc/routedroid/helper.toml` says which LAN interfaces may carry phones, which
+addresses phones may take there, and whether phones may use [NAT](nat.md). The root helper reads it on every start, and no client can
 override it. [`sudo routedroid setup`](setup.md) writes it for you.
 
 As installed, it allows nothing.
@@ -29,6 +29,16 @@ One `[[interface]]` table per interface that may carry phones:
 
 An interface missing from the file, or one with neither key, admits no phone. Unknown keys
 are an error.
+
+## NAT
+
+```toml
+[nat]
+interfaces = ["*"]          # or names; NAT phones go out of these only
+subnet = "10.82.0.0/24"     # optional; this is the default
+```
+
+Without this table, NAT mode is refused. See [NAT mode](nat.md).
 
 ## Rules for the file
 

@@ -57,7 +57,7 @@ pub async fn setup(
             (
                 true,
                 Ok(Datagram::Control(Request::Start {
-                    lan_if,
+                    link,
                     phone_ip,
                     device,
                     tun,
@@ -66,7 +66,7 @@ pub async fn setup(
                 })),
             ) => {
                 return Ok(Some(Start {
-                    lan_if,
+                    link,
                     phone_ip,
                     device,
                     tun,

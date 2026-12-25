@@ -27,7 +27,7 @@ pub use doctor::{Check, CheckStatus};
 pub use duration::duration;
 pub use event::Event;
 pub use kind::Kind;
-pub use phone::{Phone, label};
+pub use phone::{Phone, label, via};
 pub use request::{DnsChoice, Request, StartRequest};
 pub use response::{
     ConnectionInfo, DeviceInfo, InterfaceInfo, Ipv4Net, Lease, NetworkInfo, Response,
@@ -41,7 +41,8 @@ pub use wire::{ClientMessage, ServerMessage};
 ///    optional `phone_ip` (DHCP), DNS choice, traffic bytes and drops,
 ///    the phone's network, `interfaces` and `doctor`, remembered phones
 ///    (names, auto-connect) and `start` without a serial or LAN.
-pub const API_VERSION: u32 = 3;
+/// 4: NAT connections: `nat` beside `lan_if`, which is absent for one.
+pub const API_VERSION: u32 = 4;
 
 #[cfg(test)]
 mod golden;

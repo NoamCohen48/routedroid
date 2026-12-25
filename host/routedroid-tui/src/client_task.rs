@@ -121,10 +121,11 @@ async fn execute(calls: &Calls, command: Command) -> Result<Vec<Incoming>> {
             remember: Some(mut phone),
         } => {
             let started = call(calls, Request::Start(request), what, serial.clone()).await?;
-            let Incoming::Started { lan_if, .. } = &started else {
+            let Incoming::Started { lan_if, nat, .. } = &started else {
                 return Ok(vec![started]);
             };
-            phone.lan_if = Some(lan_if.clone());
+            phone.lan_if.clone_from(lan_if);
+            phone.nat = *nat;
             let remembered = call(calls, Request::Remember(*phone), "remember", serial).await?;
             return Ok(vec![started, remembered]);
         }
@@ -150,7 +151,16 @@ async fn call(
         Response::Devices { devices } => Incoming::Devices(devices),
         Response::Status { connections } => Incoming::Connections(connections),
         Response::Interfaces { interfaces } => Incoming::Interfaces(interfaces),
-        Response::Started { serial, lan_if, .. } => Incoming::Started { serial, lan_if },
+        Response::Started {
+            serial,
+            lan_if,
+            nat,
+            ..
+        } => Incoming::Started {
+            serial,
+            lan_if,
+            nat,
+        },
         Response::Stopped { .. } => Incoming::Stopped,
         Response::Remembered { phone } => Incoming::Remembered {
             label: phone.label(),
