@@ -197,9 +197,9 @@ and optionally an address. The helper derives everything else, and the policy ch
 before any kernel change or packet. Each change is written to a journal on disk before it is
 made, and undone in reverse order when the connection ends. If a helper instance dies, even by
 SIGKILL, systemd runs `routedroid-helper cleanup`, which replays the journal. Undo removes
-only objects tagged with that session's id. A shared sysctl (`forwarding`, `proxy_arp`) is
-restored only when the last phone on that interface leaves, and only if nobody changed it
-meanwhile. Details are in [the helper's README](host/routedroid-helper/README.md) and
+only objects tagged with that session's id. The LAN interface's `forwarding` is switched back
+only when the last phone on it leaves, and only if nothing else (Docker, say) turned on
+forwarding for the whole PC meanwhile. Details are in [the helper's README](host/routedroid-helper/README.md) and
 [the architecture](.docs/architecture.md).
 
 The phone accepts a session only from the PC that wrote its one-time secret over adb, and only
@@ -209,7 +209,9 @@ PC's other interfaces, other phones, or addresses it was not given.
 ## Firewalls
 
 Routedroid adds one nftables table per connection (`inet routedroid_phoneN`), with
-policy-accept chains that filter only that phone's traffic. An accept there cannot override a
+policy-accept chains that filter only that phone's traffic, with one exception: if Routedroid
+is the only reason the LAN interface forwards, what the LAN sends through the PC to anything
+but a phone is dropped, as it was before the phone connected. An accept there cannot override a
 drop in your own firewall. ufw, as Ubuntu ships it, is the common case. Ping still reaches the
 phone, but TCP and UDP to and from it are dropped, DNS included.
 

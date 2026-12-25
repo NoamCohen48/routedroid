@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use routedroid_helper_ipc::{ErrorCode, MAX_DATAGRAM, Reply, SeqPacket};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::Instant;
 use tracing::info;
@@ -23,11 +23,13 @@ mod keeper;
 mod lease;
 mod relay;
 mod setup;
+mod watcher;
 
 use address::{Refusal, Settled};
 use keeper::Kept;
 use relay::{Ended, Relay};
 use setup::setup;
+use watcher::Watcher;
 
 pub const SETUP_DEADLINE: Duration = Duration::from_secs(10);
 
@@ -82,10 +84,15 @@ pub async fn serve(
     env.hook.at("active");
 
     let lease = bound.as_ref().map(|b| keeper::report(&b.lease));
-    let (keeper, mut kept) = keeper::spawn(client, bound, phone_ip);
+    let (lost, mut kept) = mpsc::channel(4);
+    let watcher = Watcher::spawn(Arc::clone(&env), plan.clone(), lost.clone());
+    let keeper = keeper::spawn(client, bound, phone_ip, lost);
     let ended = relay_session(&conn, &session, lease, shutdown, &mut kept).await;
     keeper.abort();
     let _ = keeper.await;
+    // It must not wait for room to say why, now that nobody reads it.
+    drop(kept);
+    watcher.stop().await;
     let stopped = spawn_blocking(move || session.stop())
         .await
         .context("undo panicked")?;
@@ -109,7 +116,7 @@ async fn relay_session(
     session: &Session<System>,
     lease: Option<routedroid_helper_ipc::Lease>,
     shutdown: watch::Receiver<bool>,
-    kept: &mut tokio::sync::mpsc::Receiver<Kept>,
+    kept: &mut mpsc::Receiver<Kept>,
 ) -> Ended {
     let plan = session.plan();
     let started = Reply::Started {

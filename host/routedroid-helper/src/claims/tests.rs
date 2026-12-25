@@ -16,7 +16,7 @@ fn setup() -> (Scratch, Claims, Fake, SysctlKey) {
         scratch,
         claims,
         kernel,
-        SysctlKey::new(IfName::new("lan0").unwrap(), Leaf::ProxyArp),
+        SysctlKey::new(IfName::new("lan0").unwrap(), Leaf::Forwarding),
     )
 }
 
@@ -125,4 +125,71 @@ fn files_are_private() {
     let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&claims.dir), 0o700);
     assert_eq!(mode(&claims.path(&key)), 0o600);
+}
+
+/// Docker starting mid-session: forwarding is the host's now.
+#[test]
+fn forwarding_turned_on_for_the_whole_host_is_not_undone() {
+    let (_scratch, claims, kernel, key) = setup();
+    let a = SessionId::from_raw(1);
+    claims.acquire(&kernel, a, &key).unwrap();
+    assert!(claims.forwarding_is_ours(&kernel, &key.ifname).unwrap());
+    kernel.lock().forward_everywhere();
+    assert!(!claims.forwarding_is_ours(&kernel, &key.ifname).unwrap());
+    claims.release(&kernel, a, &key).unwrap();
+    assert_eq!(value(&kernel, &key).as_deref(), Some(ENABLED));
+    assert!(claims.list().unwrap().is_empty());
+}
+
+/// The host forwarded all along, but not from this interface.
+#[test]
+fn an_interface_excluded_from_the_hosts_forwarding_is_excluded_again() {
+    let (_scratch, claims, kernel, key) = setup();
+    let a = SessionId::from_raw(1);
+    kernel.lock().forward_everywhere();
+    kernel.sysctl_write(&key, "0").unwrap();
+    claims.acquire(&kernel, a, &key).unwrap();
+    assert!(claims.forwarding_is_ours(&kernel, &key.ifname).unwrap());
+    claims.release(&kernel, a, &key).unwrap();
+    assert_eq!(value(&kernel, &key).as_deref(), Some("0"));
+}
+
+#[test]
+fn a_claim_does_not_outlive_its_boot() {
+    let (_scratch, claims, kernel, key) = setup();
+    let (a, b) = (SessionId::from_raw(1), SessionId::from_raw(2));
+    claims.acquire(&kernel, a, &key).unwrap();
+    // Power cut; the new boot's configuration forwards.
+    kernel.lock().boots += 1;
+    kernel.lock().forward_everywhere();
+    assert!(!claims.forwarding_is_ours(&kernel, &key.ifname).unwrap());
+    claims.acquire(&kernel, b, &key).unwrap();
+    assert!(!claims.holds(a, &key).unwrap(), "the old claim is void");
+    claims.release(&kernel, a, &key).unwrap();
+    claims.release(&kernel, b, &key).unwrap();
+    assert_eq!(value(&kernel, &key).as_deref(), Some(ENABLED));
+
+    kernel.sysctl_write(&key, "0").unwrap();
+    claims.acquire(&kernel, a, &key).unwrap();
+    kernel.lock().boots += 1;
+    kernel.sysctl_write(&key, ENABLED).unwrap();
+    claims
+        .collect_garbage(&kernel, || Ok(BTreeSet::new()))
+        .unwrap();
+    assert_eq!(value(&kernel, &key).as_deref(), Some(ENABLED));
+    assert!(claims.list().unwrap().is_empty());
+}
+
+#[test]
+fn a_claim_from_an_older_release_is_readable_and_changes_nothing() {
+    let (_scratch, claims, kernel, key) = setup();
+    kernel.sysctl_write(&key, ENABLED).unwrap();
+    fs::create_dir_all(&claims.dir).unwrap();
+    let old = r#"{"key":{"ifname":"lan0","leaf":"forwarding"},"baseline":"0","holders":["0000000000000001"]}"#;
+    fs::write(claims.path(&key), old).unwrap();
+    claims
+        .release(&kernel, SessionId::from_raw(1), &key)
+        .unwrap();
+    assert_eq!(value(&kernel, &key).as_deref(), Some(ENABLED));
+    assert!(claims.list().unwrap().is_empty());
 }

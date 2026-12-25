@@ -58,7 +58,7 @@ in_h() { ip netns exec $H "$@"; }
 HELPER=(ip netns exec "$H" "$BIN" --state-dir "$S/state" --policy "$S/helper.toml" --crash-file "$S/crash-at")
 serve() { "${HELPER[@]}" serve --socket "$S/helper.sock" >> "$S/helper.log" 2>&1 & HPID=$!; wait_for_socket "$S/helper.sock"; }
 trap 'kill $HPID $DPID 2>/dev/null' EXIT
-snapshot() { in_h ip -4 -o addr; in_h ip -4 route show table all; in_h nft list tables; in_h cat /proc/sys/net/ipv4/conf/hv/proxy_arp /proc/sys/net/ipv4/conf/hv/forwarding; }
+snapshot() { in_h ip -4 -o addr; in_h ip -4 route show table all; in_h nft list tables; in_h ip -4 neigh show proxy; in_h cat /proc/sys/net/ipv4/conf/hv/proxy_arp /proc/sys/net/ipv4/conf/hv/forwarding; }
 snapshot > "$S/before"
 serve
 client() { local name=$1; shift; in_h "$CLIENT" --socket "$S/helper.sock" --serial $SER "$@" > "$S/c-$name.log" 2>&1; }

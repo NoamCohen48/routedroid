@@ -5,6 +5,13 @@
 //! is the helper's business, never the phone's: a renewal ACK unicast to the
 //! phone's address must not be forwarded to it, and the phone may neither
 //! serve nor ask for leases.
+//!
+//! The `guard` chain starts empty. It is filled while the LAN interface
+//! forwards only because of Routedroid: everything the LAN sends through
+//! this host is then dropped unless it goes to a phone. Traffic from the LAN
+//! back to the LAN is a bridge's own (with `br_netfilter`), not a way in.
+
+use routedroid_helper_ipc::TUN_PREFIX;
 
 use crate::kernel::Firewall;
 use crate::op::nft_table_name;
@@ -40,6 +47,9 @@ table inet {table} {{
         iifname "{tun}" counter drop
         oifname "{tun}" counter drop
     }}
+    chain guard {{
+        type filter hook forward priority -11; policy accept;
+    }}
     chain postrouting {{
         type filter hook postrouting priority -10; policy accept;
         oifname "{tun}" ip daddr != {phone_ip} counter drop
@@ -54,22 +64,51 @@ table inet {table} {{
     )
 }
 
+pub fn render_guard(fw: &Firewall, on: bool) -> String {
+    let table = nft_table_name(&fw.tun);
+    let lan_if = &fw.lan_if;
+    let mut script = format!("flush chain inet {table} guard\n");
+    if on {
+        script += &format!(
+            "add rule inet {table} guard meta nfproto ipv4 iifname \"{lan_if}\" \
+             oifname != \"{TUN_PREFIX}*\" oifname != \"{lan_if}\" counter drop\n"
+        );
+    }
+    script
+}
+
 #[cfg(test)]
 mod tests {
     use routedroid_helper_ipc::IfName;
 
     use super::*;
 
-    #[test]
-    fn creates_a_tagged_table_that_mentions_only_the_session() {
-        let fw = Firewall {
+    fn firewall() -> Firewall {
+        Firewall {
             tun: IfName::new("phone0").unwrap(),
             lan_if: IfName::new("eno1").unwrap(),
             phone_ip: "10.0.0.5".parse().unwrap(),
             host_ip: "10.0.0.2".parse().unwrap(),
             tag: "routedroid:00000000000000ab".into(),
-        };
-        let rules = render(&fw);
+        }
+    }
+
+    #[test]
+    fn the_guard_is_replaced_as_a_whole() {
+        let off = "flush chain inet routedroid_phone0 guard\n";
+        assert_eq!(render_guard(&firewall(), false), off);
+        assert_eq!(
+            render_guard(&firewall(), true),
+            format!(
+                "{off}add rule inet routedroid_phone0 guard meta nfproto ipv4 iifname \"eno1\" \
+                 oifname != \"phone*\" oifname != \"eno1\" counter drop\n"
+            )
+        );
+    }
+
+    #[test]
+    fn creates_a_tagged_table_that_mentions_only_the_session() {
+        let rules = render(&firewall());
         assert!(rules.starts_with(
             "create table inet routedroid_phone0 { comment \"routedroid:00000000000000ab\"; }\n"
         ));

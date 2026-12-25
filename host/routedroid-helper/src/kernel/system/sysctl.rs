@@ -33,6 +33,20 @@ pub fn write(key: &SysctlKey, value: &str) -> Result<()> {
     std::fs::write(path(key), value).with_context(|| format!("write {key} = {value}"))
 }
 
+/// `net.ipv4.ip_forward`: writing it writes every interface's `forwarding`.
+pub fn forwards() -> Result<bool> {
+    Ok(line("/proc/sys/net/ipv4/ip_forward")? != "0")
+}
+
+pub fn boot_id() -> Result<String> {
+    line("/proc/sys/kernel/random/boot_id")
+}
+
+fn line(path: &str) -> Result<String> {
+    let value = std::fs::read_to_string(path).with_context(|| format!("read {path}"))?;
+    Ok(value.trim().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use routedroid_helper_ipc::IfName;

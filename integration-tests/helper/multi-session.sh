@@ -6,7 +6,7 @@
 #   ./multi-session.sh
 #
 # Checks: both TUNs and both per-session nft tables coexist; the LAN
-# interface's proxy_arp/forwarding are claimed once and restored only when
+# interface's forwarding is claimed once and restored only when
 # the last session ends (and left alone by the first one to end); a phone
 # cannot reach the other phone through the host (its own routing table
 # holds only the LAN); a duplicate TUN name or
@@ -36,8 +36,8 @@ trap 'kill $HPID 2>/dev/null; kill $NSPID 2>/dev/null' EXIT
 sysctl_of() { in_ns cat "/proc/sys/net/ipv4/conf/$LAN_IF/$1"; }
 sysctl_is() { [[ $(sysctl_of "$1") == "$2" ]]; }
 # The namespace inherits the host's defaults, so "restored" means back to these, not to 0.
-BASE_FWD=$(sysctl_of forwarding); BASE_ARP=$(sysctl_of proxy_arp)
-echo "baseline: forwarding=$BASE_FWD proxy_arp=$BASE_ARP"
+BASE_FWD=$(sysctl_of forwarding)
+echo "baseline: forwarding=$BASE_FWD"
 client() { # client NAME TUN PHONE_IP args...
     local name=$1 tun=$2 ip=$3; shift 3
     in_ns "$CLIENT" --socket "$S/helper.sock" --lan-if $LAN_IF --phone-ip "$ip" --tun "$tun" "$@" > "$S/client-$name.log" 2>&1
@@ -50,19 +50,21 @@ client_bg() {
 started() { local _; for _ in $(seq 1 50); do grep -q ^STARTED "$S/client-$1.log" && return 0; sleep 0.1; done; return 1; }
 claim_holders() {
     python3 -c "import json,sys; print(len(json.load(open(sys.argv[1]))['holders']))" \
-        "$S/state/sysctl/net.ipv4.conf.$LAN_IF.proxy_arp.json" 2>/dev/null || echo 0
+        "$S/state/sysctl/net.ipv4.conf.$LAN_IF.forwarding.json" 2>/dev/null || echo 0
 }
 link_up() { in_ns ip link show "$1" >/dev/null 2>&1; }
 no_link() { ! link_up "$1"; }
 has_table() { in_ns nft list tables | grep -q "routedroid_$1"; }
 no_table() { ! has_table "$1"; }
 routed_via() { in_ns ip -4 route show "$1/32" | grep -q "$2"; }
-proxy_arp_held_by() { sysctl_is proxy_arp 1 && [[ $(claim_holders) -eq $1 ]]; }
+forwarding_held_by() { sysctl_is forwarding 1 && [[ $(claim_holders) -eq $1 ]]; }
 none_left() { ! compgen -G "$1" >/dev/null; }
 # The probe phone's own table: the LAN, and no route at all to B's TUN.
 egress_via_lan() { in_ns ip -4 route get 10.90.0.50 from 10.90.0.9 iif phone2 | grep -q "dev $LAN_IF table"; }
 no_path_to_b() { ! in_ns ip -4 route get "$B_IP" from 10.90.0.9 iif phone2 >/dev/null 2>&1; }
-baseline() { sysctl_is proxy_arp "$BASE_ARP" && sysctl_is forwarding "$BASE_FWD"; }
+# proxies [IP...]: the host answers ARP for exactly these.
+proxies() { [[ $(in_ns ip -4 neigh show proxy | awk '{print $1}' | sort | xargs) == "$*" ]]; }
+baseline() { proxies && sysctl_is forwarding "$BASE_FWD"; }
 
 echo "== two sessions up"
 client_bg a phone0 $A_IP --hold 60; APID=$!
@@ -71,7 +73,8 @@ client_bg b phone1 $B_IP --hold 60; BPID=$!
 check "B started" started b
 check "both TUNs exist"            eval 'link_up phone0 && link_up phone1'
 check "one nft table per session"  eval 'has_table phone0 && has_table phone1'
-check "proxy_arp on, held by two"  proxy_arp_held_by 2
+check "forwarding on, held by two" forwarding_held_by 2
+check "ARP is answered for each phone" proxies $A_IP $B_IP
 check "route per phone"            eval "routed_via $A_IP phone0 && routed_via $B_IP phone1"
 
 echo "== phone A cannot reach phone B through the host"
@@ -91,12 +94,13 @@ echo "== first session ends; shared sysctls stay for the survivor"
 kill -INT $BPID; wait $BPID; check "B stopped cleanly" grep -q ^STOPPED "$S/client-b.log"
 check "phone1 gone, phone0 stays"  eval 'no_link phone1 && link_up phone0'
 check "B's nft table gone"         no_table phone1
-check "proxy_arp still on, one holder" proxy_arp_held_by 1
+check "forwarding still on, one holder" forwarding_held_by 1
+check "ARP is answered for A only" proxies $A_IP
 check "A's table and route intact" eval "has_table phone0 && routed_via $A_IP phone0"
 
 echo "== last session ends; baseline restored"
 kill -INT $APID; wait $APID; check "A stopped cleanly" grep -q ^STOPPED "$S/client-a.log"
-check "proxy_arp restored"         sysctl_is proxy_arp "$BASE_ARP"
+check "no proxy ARP left"          proxies
 check "forwarding restored"        sysctl_is forwarding "$BASE_FWD"
 check "no claims left"             none_left "$S/state/sysctl/*.json"
 check "no journals left"           none_left "$S/state/journal/*.journal"
@@ -111,7 +115,7 @@ check "B2 started" started b2
 kill -KILL $BPID; wait $BPID 2>/dev/null; sleep 1
 check "B's TUN gone after its client died" no_link phone1
 check "A's TUN and table survive"  eval 'link_up phone0 && has_table phone0'
-check "proxy_arp still on for A"   sysctl_is proxy_arp 1
+check "ARP still answered for A"   proxies $A_IP
 kill -INT $APID; wait $APID; check "A stopped cleanly" grep -q ^STOPPED "$S/client-a2.log"
 check "baseline restored after all" baseline
 check "helper check passes"        "${HELPER[@]}" check
@@ -125,6 +129,7 @@ rm -f "$S/crash-at" "$S"/state/journal/*.journal
 "${HELPER[@]}" doctor > "$S/doctor.txt" 2>&1
 check "doctor names the table"     grep -q "would: delete table inet routedroid_phone0" "$S/doctor.txt"
 check "and the egress"             grep -q "would: delete rule from $A_IP and table" "$S/doctor.txt"
+check "and the proxy ARP entry"    grep -q "would: delete proxy ARP entry $A_IP" "$S/doctor.txt"
 check "and changed nothing"        has_table phone0
 "${HELPER[@]}" doctor --repair > "$S/repair.txt" 2>&1
 check "repair says what it did"    grep -q "done: delete table inet routedroid_phone0" "$S/repair.txt"

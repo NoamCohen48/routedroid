@@ -11,8 +11,8 @@ use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
 
 use super::{
-    Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, LinkKind, NftTable, Route,
-    Rule,
+    Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, LinkKind, NftTable, Proxy,
+    ROUTE_PROTOCOL, Route, Rule,
 };
 use crate::op::{SysctlKey, nft_table_name};
 
@@ -51,8 +51,8 @@ impl Fake {
             .filter(|(_, value)| *value != "0")
             .collect();
         format!(
-            "links={:?}\nroutes={:?}\nrules={:?}\ntables={:?}\nsysctls={sysctls:?}",
-            s.links, s.routes, s.rules, s.tables
+            "links={:?}\nroutes={:?}\nrules={:?}\nproxies={:?}\ntables={:?}\nsysctls={sysctls:?}",
+            s.links, s.routes, s.rules, s.proxies, s.tables
         )
     }
 
@@ -133,6 +133,43 @@ impl Kernel for Fake {
         Ok(())
     }
 
+    fn restore_egress(&self, egress: &Egress, lan_index: u32) -> Result<bool> {
+        Ok(self
+            .call("restore_egress")?
+            .restore_egress(egress, lan_index))
+    }
+
+    fn proxies(&self) -> Result<Vec<Proxy>> {
+        Ok(self.call("proxies")?.proxies.clone())
+    }
+
+    fn add_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        let mut state = self.call("add_proxy")?;
+        if state
+            .proxies
+            .iter()
+            .any(|p| p.index == index && p.addr == addr)
+        {
+            bail!("add proxy {addr}: exists");
+        }
+        state.proxies.push(Proxy {
+            index,
+            addr,
+            protocol: ROUTE_PROTOCOL,
+        });
+        Ok(())
+    }
+
+    fn delete_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        let ours = Proxy {
+            index,
+            addr,
+            protocol: ROUTE_PROTOCOL,
+        };
+        self.call("delete_proxy")?.proxies.retain(|p| *p != ours);
+        Ok(())
+    }
+
     fn create_firewall(&self, firewall: &Firewall) -> Result<()> {
         let mut state = self.call("create_firewall")?;
         let name = nft_table_name(&firewall.tun);
@@ -145,6 +182,20 @@ impl Kernel for Fake {
             comment: Some(firewall.tag.clone()),
         };
         state.tables.insert(name, (table, firewall.clone()));
+        Ok(())
+    }
+
+    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()> {
+        let mut state = self.call("set_guard")?;
+        let name = nft_table_name(&firewall.tun);
+        if !state.tables.contains_key(&name) {
+            bail!("flush chain inet {name} guard: ENOENT");
+        }
+        if on {
+            state.guarded.insert(name);
+        } else {
+            state.guarded.remove(&name);
+        }
         Ok(())
     }
 
@@ -180,6 +231,7 @@ impl Kernel for Fake {
             bail!("delete table handle {handle}: ENOENT");
         };
         state.tables.remove(&name);
+        state.guarded.remove(&name);
         Ok(())
     }
 
@@ -209,5 +261,13 @@ impl Kernel for Fake {
         }
         state.sysctls.insert(key.clone(), value.to_owned());
         Ok(())
+    }
+
+    fn forwards(&self) -> Result<bool> {
+        Ok(self.call("forwards")?.forwards)
+    }
+
+    fn boot_id(&self) -> Result<String> {
+        Ok(format!("boot-{}", self.call("boot_id")?.boots))
     }
 }

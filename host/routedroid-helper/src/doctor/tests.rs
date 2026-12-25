@@ -57,8 +57,8 @@ fn objects_whose_journal_was_deleted_are_leftovers() {
         [
             "nft table inet routedroid_phone0",
             "egress of 10.0.0.5",
+            "proxy ARP for 10.0.0.5",
             "sysctl net.ipv4.conf.lan0.forwarding",
-            "sysctl net.ipv4.conf.lan0.proxy_arp",
             "sysctl net.ipv4.conf.phone0.forwarding",
         ]
     );

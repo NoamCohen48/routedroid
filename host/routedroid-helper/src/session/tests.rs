@@ -31,7 +31,9 @@ fn start_applies_tagged_state_and_stop_restores_the_baseline() {
                 .iter()
                 .any(|r| r.dst.to_string() == "10.0.0.5" && r.oif == Some(tun.index))
         );
-        assert_eq!(state.sysctls[&key("lan0", Leaf::ProxyArp)], ENABLED);
+        assert_eq!(state.sysctls[&key("lan0", Leaf::Forwarding)], ENABLED);
+        let answered: Vec<_> = state.proxies.iter().map(|p| p.addr.to_string()).collect();
+        assert_eq!(answered, ["10.0.0.5"], "and for no other address");
         assert_eq!(state.sysctls[&key("phone0", Leaf::Forwarding)], ENABLED);
         // The phone's own table: its subnet, then the unreachable default.
         let table = u32::from(std::net::Ipv4Addr::new(10, 0, 0, 5));
@@ -49,7 +51,15 @@ fn start_applies_tagged_state_and_stop_restores_the_baseline() {
 
 #[test]
 fn a_failure_at_any_step_rolls_everything_back() {
-    for failing in ["create_tun", "create_firewall", "sysctl_write", "add_route"] {
+    for failing in [
+        "create_tun",
+        "create_firewall",
+        "set_guard",
+        "sysctl_write",
+        "add_proxy",
+        "add_egress",
+        "add_route",
+    ] {
         let lab = Lab::new();
         let baseline = lab.kernel.snapshot();
         lab.kernel.lock().failing.insert(failing);
@@ -177,4 +187,20 @@ fn a_vanished_lan_interface_still_lets_the_session_stop() {
     assert!(lab.journals().is_empty());
     assert!(lab.kernel.lock().released.is_empty(), "no RELEASE to send");
     assert!(lab.kernel.lock().rules.is_empty(), "the egress went too");
+}
+
+/// Someone else already answers for the address on this host: refused, and
+/// their entry survives the rollback.
+#[test]
+fn a_foreign_proxy_entry_is_never_taken_over() {
+    let lab = Lab::new();
+    let foreign = crate::kernel::Proxy {
+        index: lab.kernel.lock().links["lan0"].index,
+        addr: "10.0.0.5".parse().unwrap(),
+        protocol: 0,
+    };
+    lab.kernel.lock().proxies.push(foreign);
+    let baseline = lab.kernel.snapshot();
+    assert!(start(&lab, 1, "phone0", "10.0.0.5").is_err());
+    assert_eq!(lab.kernel.snapshot(), baseline);
 }

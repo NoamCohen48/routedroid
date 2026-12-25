@@ -97,7 +97,7 @@ fn a_free_address_in_policy_is_planned() {
             "nft:inet:routedroid_phone0",
             "sysctl:net.ipv4.conf.phone0.forwarding",
             "sysctl:net.ipv4.conf.lan0.forwarding",
-            "sysctl:net.ipv4.conf.lan0.proxy_arp",
+            "proxy:10.0.0.5@lan0",
             "egress:10.0.0.5@lan0",
             "route:10.0.0.5/32@phone0",
         ]

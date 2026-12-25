@@ -43,6 +43,7 @@ jobs:
           cargo build --release --locked -p routedroid-dhcp
           ../integration-tests/helper/kill-matrix.sh userns
           ../integration-tests/helper/multi-session.sh
+          ../integration-tests/helper/host-changes.sh
           ../integration-tests/helper/dhcp-session.sh
           ../integration-tests/dhcp/netns-dhcp.sh
 

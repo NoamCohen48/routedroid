@@ -41,7 +41,7 @@ fn a_crash_leaves_other_sessions_alone() {
             state.tables.contains_key("routedroid_phone1") && state.links.contains_key("phone1")
         );
         assert_eq!(
-            state.sysctls[&key("lan0", Leaf::ProxyArp)],
+            state.sysctls[&key("lan0", Leaf::Forwarding)],
             ENABLED,
             "still claimed by the live session"
         );
@@ -52,7 +52,7 @@ fn a_crash_leaves_other_sessions_alone() {
         lab.kernel
             .lock()
             .sysctls
-            .get(&key("lan0", Leaf::ProxyArp))
+            .get(&key("lan0", Leaf::Forwarding))
             .is_none_or(|v| v == "0")
     );
 }
@@ -98,9 +98,7 @@ fn claims_without_any_journal_are_collected() {
     }
     cleanup(&lab.env).unwrap();
     let state = lab.kernel.lock();
-    for leaf in [Leaf::Forwarding, Leaf::ProxyArp] {
-        assert_eq!(state.sysctls[&key("lan0", leaf)], "0", "{leaf:?} restored");
-    }
+    assert_eq!(state.sysctls[&key("lan0", Leaf::Forwarding)], "0");
 }
 
 #[test]
@@ -114,4 +112,22 @@ fn a_crashed_sessions_lease_is_released() {
         [crate::test_util::held("10.0.0.144")]
     );
     check(&lab.env.journal_dir).unwrap();
+}
+
+/// The journal of a release that set the `proxy_arp` sysctl, after an upgrade.
+#[test]
+fn an_older_releases_proxy_arp_claim_is_undone() {
+    use crate::kernel::Kernel;
+    let lab = Lab::new();
+    let proxy_arp = key("lan0", Leaf::ProxyArp);
+    let session = crate::session_id::SessionId::from_raw(1);
+    lab.env
+        .claims
+        .acquire(&lab.kernel, session, &proxy_arp)
+        .unwrap();
+    cleanup(&lab.env).unwrap();
+    assert_eq!(
+        lab.kernel.sysctl_read(&proxy_arp).unwrap().as_deref(),
+        Some("0")
+    );
 }

@@ -125,6 +125,10 @@ impl Plan {
         self.egress.gateway
     }
 
+    pub fn egress(&self) -> &Egress {
+        &self.egress
+    }
+
     pub fn reservation(&self) -> Reservation {
         Reservation {
             tun: self.request.tun.clone(),
@@ -177,7 +181,10 @@ impl Plan {
                 Op::NftTable { tun: tun.clone() },
                 sysctl(tun, Leaf::Forwarding),
                 sysctl(lan_if, Leaf::Forwarding),
-                sysctl(lan_if, Leaf::ProxyArp),
+                Op::Proxy {
+                    phone_ip: *phone_ip,
+                    lan_if: lan_if.clone(),
+                },
                 Op::Egress {
                     phone_ip: *phone_ip,
                     lan_if: lan_if.clone(),

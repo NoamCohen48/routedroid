@@ -9,7 +9,7 @@ use routedroid_dhcp::Held;
 use routedroid_helper_ipc::IfName;
 
 use super::{
-    Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, NftTable, Route, Rule,
+    Address, Egress, Firewall, ForwardDrop, HostRoute, Kernel, Link, NftTable, Proxy, Route, Rule,
 };
 use crate::op::SysctlKey;
 
@@ -17,15 +17,18 @@ mod chains;
 mod command;
 mod egress;
 mod link;
+mod monitor;
 mod neighbourhood;
 mod netlink;
 mod nft;
+mod proxy;
 mod route;
 mod rule;
 mod ruleset;
 mod sysctl;
 mod tun;
 
+pub use monitor::Monitor;
 pub use tun::{AsyncTun, Device};
 
 pub struct System {
@@ -93,12 +96,32 @@ impl Kernel for System {
         egress::add(egress, lan_index)
     }
 
+    fn restore_egress(&self, egress: &Egress, lan_index: u32) -> Result<bool> {
+        egress::restore(egress, lan_index)
+    }
+
+    fn proxies(&self) -> Result<Vec<Proxy>> {
+        proxy::all()
+    }
+
+    fn add_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        proxy::add(index, addr)
+    }
+
+    fn delete_proxy(&self, index: u32, addr: Ipv4Addr) -> Result<()> {
+        proxy::delete(index, addr)
+    }
+
     fn delete_egress(&self, egress: &Egress) -> Result<()> {
         egress::delete(egress)
     }
 
     fn create_firewall(&self, firewall: &Firewall) -> Result<()> {
         nft::create(&self.nft, firewall)
+    }
+
+    fn set_guard(&self, firewall: &Firewall, on: bool) -> Result<()> {
+        nft::set_guard(&self.nft, firewall, on)
     }
 
     fn nft_table(&self, name: &str) -> Result<Option<NftTable>> {
@@ -127,5 +150,13 @@ impl Kernel for System {
 
     fn sysctl_write(&self, key: &SysctlKey, value: &str) -> Result<()> {
         sysctl::write(key, value)
+    }
+
+    fn forwards(&self) -> Result<bool> {
+        sysctl::forwards()
+    }
+
+    fn boot_id(&self) -> Result<String> {
+        sysctl::boot_id()
     }
 }
